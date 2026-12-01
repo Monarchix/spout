@@ -231,16 +231,19 @@ fn raise(seen: &mut Option<String>, v: Option<String>) {
 /// these may become Spout's live spotDL: stock spotDL from PyPI lacks the
 /// changes Spout relies on, so neither an update nor a roll back may land on it.
 pub fn is_spout_build(version: &str) -> bool {
-    version
-        .split_once("+spout.")
-        .is_some_and(|(base, n)| !base.is_empty() && !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+    version.split_once("+spout.").is_some_and(|(base, n)| {
+        !base.is_empty() && !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit())
+    })
 }
 
 /// The previous venv, when it exists and holds a Spout build of spotDL.
 fn rollback_target(root: &Path, st: &DepsState) -> Option<String> {
     st.previous_venv.clone().filter(|p| {
         venv_tool(root, p, "spotdl.exe").is_file()
-            && st.previous_spotdl_version.as_deref().is_some_and(is_spout_build)
+            && st
+                .previous_spotdl_version
+                .as_deref()
+                .is_some_and(is_spout_build)
     })
 }
 
@@ -250,7 +253,8 @@ fn rollback_target(root: &Path, st: &DepsState) -> Option<String> {
 pub fn roll_back(root: &Path) -> Result<(), String> {
     let _lock = InstallLock::take(root)?;
     let st = load_state(root);
-    let prev = rollback_target(root, &st).ok_or("There is no earlier Spout build of spotDL to go back to.")?;
+    let prev = rollback_target(root, &st)
+        .ok_or("There is no earlier Spout build of spotDL to go back to.")?;
     change_state(root, |st| {
         let left_sp = st.spotdl_version.take();
         let left_yt = st.ytdlp_version.take();
@@ -1475,7 +1479,12 @@ mod tests {
         std::fs::write(root.join("state.json"), "{ half a fi").expect("write");
 
         recover_state(&root, &|exe: &Path| {
-            let dir = exe.parent()?.parent()?.file_name()?.to_string_lossy().into_owned();
+            let dir = exe
+                .parent()?
+                .parent()?
+                .file_name()?
+                .to_string_lossy()
+                .into_owned();
             (dir == "venv-20261101-000000").then(|| "4.6.0".to_string())
         });
         let st = load_state(&root);
@@ -1595,10 +1604,20 @@ mod tests {
     fn only_spout_builds_count_as_spout_builds() {
         assert!(is_spout_build("4.6.0+spout.1"));
         assert!(is_spout_build("4.7.2+spout.12"));
-        for v in ["4.6.0", "4.6.0+spout.", "+spout.1", "4.6.0+spout.x", "4.6.0+local.1", ""] {
+        for v in [
+            "4.6.0",
+            "4.6.0+spout.",
+            "+spout.1",
+            "4.6.0+spout.x",
+            "4.6.0+local.1",
+            "",
+        ] {
             assert!(!is_spout_build(v), "{v}");
         }
-        assert!(is_spout_build(SPOTDL_WHEEL_VERSION), "the bundled wheel is one");
+        assert!(
+            is_spout_build(SPOTDL_WHEEL_VERSION),
+            "the bundled wheel is one"
+        );
     }
 
     #[test]
@@ -1613,11 +1632,17 @@ mod tests {
             st.previous_spotdl_version = Some("4.6.0".into());
         })
         .expect("state");
-        assert!(rollback_target(&root, &load_state(&root)).is_none(), "not offered");
+        assert!(
+            rollback_target(&root, &load_state(&root)).is_none(),
+            "not offered"
+        );
         assert!(roll_back(&root).is_err(), "and refused");
         let st = load_state(&root);
-        assert_eq!(st.venv.as_deref(), Some("venv-spout"), "Spout's build stays live");
+        assert_eq!(
+            st.venv.as_deref(),
+            Some("venv-spout"),
+            "Spout's build stays live"
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
-
 }

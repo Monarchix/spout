@@ -1,177 +1,162 @@
+<div align="center">
+
+<img src="assets/logo.svg" alt="Spout logo" width="112" height="112">
+
 # Spout
 
-A Windows desktop app for [spotDL](https://github.com/spotDL/spotify-downloader):
-paste Spotify links (songs, albums, playlists, artists) and Spout downloads
-them as tagged audio files. Built with Tauri 2, React, TypeScript and Vite.
+A free, open-source **Spotify link downloader** for Windows, built on [spotDL](https://github.com/spotDL/spotify-downloader).<br>
+**Paste Spotify links, get tagged songs in your music folder.**<br>
+Songs, albums, playlists and artists. No command line.
 
-![Downloads](screenshots/downloads.png)
+[![Latest release](https://img.shields.io/github/v/release/Monarchix/spout?style=flat-square&color=8b5cf6&label=release)](https://github.com/Monarchix/spout/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Monarchix/spout/total?style=flat-square&color=ff9f0a)](https://github.com/Monarchix/spout/releases)
+[![Tests](https://img.shields.io/github/actions/workflow/status/Monarchix/spout/ci.yml?branch=main&style=flat-square&label=tests)](https://github.com/Monarchix/spout/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/github/license/Monarchix/spout?style=flat-square&color=30d158)](LICENSE)
+<br>
+[![Windows 10 | 11](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?style=flat-square&logo=windows&logoColor=white)](docs/INSTALL.md)
+[![Built with Tauri](https://img.shields.io/badge/built%20with-Tauri%202-24C8DB?style=flat-square&logo=tauri&logoColor=white)](https://tauri.app)
+[![spotDL inside](https://img.shields.io/badge/spotDL-4.6%20inside-1DB954?style=flat-square)](https://github.com/Monarchix/spotdl-spout)
+[![No telemetry](https://img.shields.io/badge/telemetry-none-555?style=flat-square)](SECURITY.md)
 
-Spout does the downloading with spotDL, which finds each song on YouTube and
-tags it with Spotify's metadata. All credit for that goes to the spotDL
-project. Spout adds a window around it: a queue, per-song status and errors
-in plain words, a library of what you downloaded, a history, and tools that
-install and update themselves.
+<br>
 
-> Download only music you have the right to download. Spout is not affiliated
-> with Spotify, YouTube or the spotDL project.
+[![Download for Windows](https://img.shields.io/badge/Download%20for%20Windows-8b5cf6?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/Monarchix/spout/releases/latest)
 
-## Screens
+[Install guide](docs/INSTALL.md) · [Usage guide](docs/USAGE.md) · [Troubleshooting](docs/USAGE.md#troubleshooting) · [Report a bug](https://github.com/Monarchix/spout/issues/new/choose)
+
+<br>
+
+<img src="screenshots/downloads.png" alt="Spout downloading a playlist: one card per link, one row per song" width="860">
+
+</div>
+
+---
+
+## Why Spout?
+
+[spotDL](https://github.com/spotDL/spotify-downloader) is the best way to turn Spotify
+links into music files: it finds each song on YouTube and tags it with Spotify's title,
+artist, album and cover. But it is a command-line tool, and when a song fails you have
+to read a wall of text to find out why.
+
+Spout puts a window around it. Paste links, watch every song come in, see in plain words
+why one failed and retry it, and find what you downloaded later. It installs and updates
+its own tools, so there is nothing else to set up.
+
+<p align="center">
+  <b>🔗 Paste Spotify links</b> &nbsp;→&nbsp; <b>🎵 Each song found on YouTube</b> &nbsp;→&nbsp; <b>🏷️ Tagged files in your folder</b> &nbsp;→&nbsp; <b>📚 Library &amp; history</b>
+</p>
+
+## Features
 
 | | |
-| --- | --- |
-| ![Add](screenshots/add.png) | ![Finished downloads](screenshots/downloads-finished.png) |
-| **Add**: paste one or many links; optionally watch the clipboard. | **Downloads**: one card per link, one row per song, the reason under every failed song, **Retry**, **Open folder**, spotDL's own log. |
-| ![Library](screenshots/library.png) | ![History](screenshots/history.png) |
-| **Library**: every audio file in your songs folder, sortable, play, show in folder, move to the Recycle Bin. | **History**: every song by day, with its YouTube source and Spotify link, and **Download again**. |
-| ![Tools](screenshots/tools.png) | ![Settings](screenshots/settings.png) |
-| **Tools**: the versions of spotDL, yt-dlp and ffmpeg, when they were last checked, and roll back. | **Settings**: folder, format, bitrate, file names, speed, proxy, updates, theme, about. |
+|---|---|
+| 🔗 **Any Spotify link** | Songs, albums, playlists and artists; paste many at once, or let Spout pick them up from the clipboard |
+| 🏷️ **Properly tagged** | Title, artist, album, cover art and track number from Spotify; MP3, M4A, FLAC, Opus, OGG or WAV |
+| 👀 **See every song** | One card per link, one row per song: found, downloaded, already on disk or failed |
+| 🩺 **Errors in plain words** | The reason under every failed song, **Retry** for just those, and spotDL's own log one click away |
+| 📚 **Library** | Every song in your folder: sort, search, play, show in folder, move to the Recycle Bin |
+| 🕘 **History** | Everything you downloaded, by day, with its YouTube source and **Download again** |
+| 🔄 **Tools that look after themselves** | Installs Python, yt-dlp and ffmpeg on first start and keeps yt-dlp and ffmpeg up to date, with roll back |
+| ⚡ **Faster spotDL** | Ships its own spotDL build: one track in about 20 s instead of about 50 s |
+| 🌙 **Your way** | Light and dark, file name pattern, songs at once, playlist files, SponsorBlock, optional proxy |
 
-Light and dark follow Windows, or pick one in Settings.
+<table>
+  <tr>
+    <td><img src="screenshots/add.png" alt="Add links"></td>
+    <td><img src="screenshots/downloads-finished.png" alt="Finished downloads with failed songs explained"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Add</b>: paste one link or a hundred</td>
+    <td align="center"><b>Downloads</b>: why each failed song failed</td>
+  </tr>
+  <tr>
+    <td><img src="screenshots/library.png" alt="Library"></td>
+    <td><img src="screenshots/history.png" alt="History"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Library</b>: every song in your folder</td>
+    <td align="center"><b>History</b>: what came down, and when</td>
+  </tr>
+  <tr>
+    <td><img src="screenshots/tools.png" alt="Tools"></td>
+    <td><img src="screenshots/downloads-dark.png" alt="Dark theme"></td>
+  </tr>
+  <tr>
+    <td align="center"><b>Tools</b>: versions, updates, roll back</td>
+    <td align="center"><b>Dark theme</b></td>
+  </tr>
+</table>
 
-![Dark theme](screenshots/downloads-dark.png)
+## Get started
 
-## Install
+1. **Install.** Download `Spout_x.y.z_x64-setup.exe` from the [latest release](https://github.com/Monarchix/spout/releases/latest) and run it.
+   → [Install guide](docs/INSTALL.md#1-install-the-app)
+2. **Let it set up.** On first start Spout downloads its tools once (a few minutes, about 450 MB on disk).
+   → [First start](docs/INSTALL.md#2-first-start)
+3. **Download.** Copy a link in Spotify (**Share → Copy link**), paste it into **Add**, press **Add to queue**.
+   → [Usage guide](docs/USAGE.md)
 
-Download `Spout_<version>_x64-setup.exe` from
-[Releases](https://github.com/Monarchix/spout/releases) and run it.
+> [!TIP]
+> **"Windows protected your PC"?** The installer isn't code-signed yet. Click
+> **More info → Run anyway**, or [build it from source](docs/INSTALL.md#build-from-source).
 
-- It installs for the current user only (no admin prompt), to
-  `%LOCALAPPDATA%\Spout`.
-- It is not code-signed, so Windows SmartScreen may say "Windows protected
-  your PC": choose **More info**, then **Run anyway**.
-- On first start Spout downloads its tools (about 450 MB on disk, once):
-  uv, Python 3.12, spotDL, yt-dlp, ffmpeg and ffprobe. Nothing else is needed.
+## Documentation
 
-Songs go to `Music\Spout` in your profile unless you pick another folder.
+| Guide | What's inside |
+|---|---|
+| 📦 [Installation](docs/INSTALL.md) | Install, first start, portable use, uninstall, build from source |
+| 📘 [Usage](docs/USAGE.md) | Adding links, downloads, library, history, tools and updates, settings |
+| 🩺 [Troubleshooting](docs/USAGE.md#troubleshooting) | Fixes for the common problems |
+| 🔒 [Security](SECURITY.md) | How Spout keeps you and your PC safe, and how to report a problem |
+| 🤝 [Contributing](CONTRIBUTING.md) | Dev setup, checks and ground rules |
 
-## Proxy
+## Good to know
 
-Spout uses a proxy **only if you set one** in Settings > Network. It is off
-by default, and nothing is sent anywhere else. spotDL accepts only
-`http://` or `https://` addresses with a numeric IP (for example
-`http://127.0.0.1:8080`); **Test proxy** checks that YouTube Music answers
-through it. When a proxy is on, tool updates try it first and then a direct
-connection.
+> [!NOTE]
+> Spout downloads audio from YouTube, matched to Spotify's song data. Download only
+> music you have the right to download.
 
-## Where things live
+- **Matching isn't perfect.** spotDL picks the YouTube upload that best fits the song's title, artist and length. Rare songs can be missing or matched to another version; Spout shows the source of every song so you can check.
+- **Lyrics are off by default.** The lyrics sites often refuse automated requests and each lookup costs seconds per song. Turn **Add lyrics** on in Settings if you want them.
+- **A proxy is used only if you set one.** It is off by default; nothing is sent anywhere except Spotify, YouTube and the tool downloads.
+- **spotDL is never swapped for another version.** Spout ships its own build ([Monarchix/spotdl-spout](https://github.com/Monarchix/spotdl-spout)); updates only touch yt-dlp and ffmpeg.
 
-- Settings, history and the song-length cache: `%APPDATA%\SpotDL_GUI\`
-  (`settings.json`, `history.json`, `durations.json`). Delete the folder to
-  start fresh. A file that cannot be read is renamed to
-  `<name>.broken-<time>`, never overwritten.
-- Tools: `deps\` next to the exe. Delete it and Spout installs everything
-  again on the next start. `SPOUT_DEPS_DIR` moves it.
-- Uninstalling keeps your songs, settings and history. Ticking **Delete the
-  application data** also removes `deps\`.
+<details>
+<summary><b>🛠️ How it's built</b></summary>
+<br>
 
-## Spout's own tools and updates
-
-| Folder in `deps\` | What | From |
-| --- | --- | --- |
-| `uv\` | uv, Astral's Python manager | GitHub release zip, SHA-256 checked* |
-| `python\`, `cache\` | the managed Python 3.12 and uv's download cache | uv |
-| `venv-<time>\` | Python + Spout's spotDL build + yt-dlp | the spotDL wheel inside Spout; yt-dlp and the rest from PyPI |
-| `ffmpeg-<version>-<time>\bin\` | ffmpeg + ffprobe | gyan.dev release essentials zip, SHA-256 checked* |
-| `state.json` | which venv and ffmpeg folder are live, versions, last check | |
-
-\* The hash file comes from the same server as the zip, so the check catches
-a broken or cut-off download, not a tampered server: the downloads are only
-as trustworthy as GitHub (uv, latest release), gyan.dev (ffmpeg) and PyPI
-(yt-dlp), all over HTTPS.
-
-With **Keep the tools up to date** on (the default), Spout looks for a newer
-yt-dlp and ffmpeg at start and then at most once a day, never while
-something is downloading. A newer version is built in a new folder and
-checked (`spotdl --version`, `spotdl download --help`, `yt-dlp --version`,
-`ffmpeg -version`, `ffprobe -version`) before it goes live; the previous one
-stays one generation so **Tools** can roll back.
-
-**spotDL itself is never updated from PyPI.** Spout ships its own build of
-spotDL 4.6 (`4.6.0+spout.1`, source:
-[Monarchix/spotdl-spout](https://github.com/Monarchix/spotdl-spout), a fork of
-spotDL under its MIT licence). An update can only make a venv live if its
-spotDL reports exactly that build, and roll back only goes to an earlier
-Spout build. A new spotDL build arrives only with a new Spout. The build keeps
-one Spotify session per run, looks for lyrics while the song downloads, and
-fails fast on private or missing links: one track takes about 16-22 s instead
-of 50-57 s with stock spotDL 4.6.0.
-
-You can point Settings > Tools at a spotDL of your own instead; Spout then
-leaves it alone except for **Update spotDL**, which you start yourself.
-
-## How it runs spotDL
-
-One process per link, with no console window, inside a Windows job object so
-spotDL, ffmpeg and yt-dlp stop too if Spout is closed:
+A [Tauri 2](https://tauri.app) desktop app. Rust runs spotDL and does all the disk and
+network work; the React interface only shows state and sends commands.
 
 ```
-deps\venv-…\Scripts\spotdl.exe download <link> --format mp3 --bitrate 320k --threads 16
-  --output "{artist}/{title}.{output-ext}" --overwrite skip --simple-tui
-  --print-errors --lyrics --ffmpeg deps\ffmpeg-…\bin\ffmpeg.exe
-```
-
-`--simple-tui` prints one plain line per change, which
-`src-tauri/src/parser.rs` turns into events. With **Add lyrics** off (the
-default) a bare `--lyrics` skips the lyrics sites, which often refuse
-automated requests. `--proxy` is added only when a proxy is set.
-
-## Build from source
-
-Needs Windows 10/11, [Node.js](https://nodejs.org) 20+, and
-[Rust](https://rustup.rs) (stable, MSVC toolchain).
-
-```
-npm install
-npm run tauri build                     # installer in src-tauri\target\release\bundle\nsis\
-npm run tauri build -- --no-bundle      # just src-tauri\target\release\spout.exe
-npm run tauri dev                       # run with live reload
-```
-
-Checks:
-
-```
-cd src-tauri
-cargo test
-cargo clippy --all-targets
-cargo test -- --ignored     # live: tools found, proxy in SPOUT_TEST_PROXY reaches YouTube Music
-```
-
-`spout.exe --selftest` downloads one known track into a temp folder, checks a
-valid MP3 came out and deletes it (exit code 0 = pass). `spout.exe
---bootstrap` installs or updates the tools and prints the progress. Other
-arguments: `--screen=add|downloads|library|history|settings`, `--add=<link>`.
-`SPOTDL_GUI_DATA_DIR` moves the settings folder.
-
-The UI also runs in a browser with made-up data, for design work and
-screenshots: `npm run demo` (port 1430, `?demo=fresh|running|finished|full|installing`
-and `&screen=`, `&theme=dark`), and `npm run shots <folder>` saves every
-screen with Edge via Playwright. Demo code is not in the release build.
-
-To ship a newer spotDL build: `uv build --wheel` in the fork, copy the wheel
-to `src-tauri/resources/`, and change the `SPOTDL_WHEEL*` lines in
-`src-tauri/src/deps.rs`.
-
-## Layout
-
-```
-assets/logo.svg            logo master; npm run logo renders the PNGs
-scripts/                   logo render, screenshots (demo and real exe)
-screenshots/               the pictures in this README
-src/                       React UI (screens, components, demo data)
 src-tauri/src/
-  links.rs     link validation          parser.rs   spotDL output -> events
-  model.rs     queue / job / song state runner.rs   process spawning, kill tree
-  state.rs     shared state + worker    commands.rs everything the window can call
-  library.rs   folder scan, ffprobe     tools.rs    tool checks, proxy test
-  clipboard.rs clipboard watcher        settings.rs settings + data folder
-  deps.rs      own tools: install, update, swap, roll back
-  selftest.rs  headless end-to-end check
-src-tauri/resources/spotdl-*.whl       Spout's spotDL build (MIT, from the fork)
-src-tauri/windows/hooks.nsh            installer: uninstall clean-up
+├─ links.rs      Spotify link checks and clean-up
+├─ runner.rs     runs spotDL (no console window, stops everything it started)
+├─ parser.rs     turns spotDL's output into song events
+├─ model.rs      queue, link and song state
+├─ deps.rs       installs, updates and rolls back uv, Python, spotDL, yt-dlp, ffmpeg
+├─ library.rs    scans the songs folder, song lengths via ffprobe
+├─ settings.rs   settings, checks, where files live
+└─ commands.rs   everything the window can ask for
+src/             React screens: Add, Downloads, Library, History, Tools, Settings
+src/demo/        made-up data so the UI runs in a browser (not in release builds)
 ```
 
-## Licence
+spotDL itself comes from [Monarchix/spotdl-spout](https://github.com/Monarchix/spotdl-spout),
+a fork of spotDL 4.6.0 that keeps one Spotify session per run, looks for lyrics while the
+song downloads and fails fast on private or missing links.
 
-[MIT](LICENSE). spotDL is MIT-licensed by the spotDL team; its licence travels
-inside the bundled wheel. yt-dlp, ffmpeg and uv are downloaded at first start
-under their own licences and are not part of this repository.
+</details>
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md).
+For security issues, please use [private reporting](SECURITY.md) instead of a public issue.
+
+## License
+
+[MIT](LICENSE). The downloading is done by [spotDL](https://github.com/spotDL/spotify-downloader)
+(MIT, by the spotDL team); yt-dlp, ffmpeg and uv are downloaded at first start under their own
+licences. Spout is an independent project, not made by or affiliated with Spotify, YouTube or
+the spotDL team.

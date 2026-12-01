@@ -8,7 +8,6 @@ pub const FORMATS: [&str; 6] = ["mp3", "m4a", "flac", "opus", "ogg", "wav"];
 pub const BITRATES: [&str; 7] = ["auto", "128k", "160k", "192k", "224k", "256k", "320k"];
 pub const OVERWRITE: [&str; 3] = ["skip", "metadata", "force"];
 
-
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct Settings {
@@ -438,12 +437,14 @@ mod tests {
         assert_eq!(s.validate(), Ok(()));
     }
 
-
     #[test]
     fn missing_fields_fall_back_to_defaults() {
         let s: Settings = serde_json::from_str(r#"{"threads": 4}"#).expect("parses");
         assert_eq!(s.threads, 4);
         assert_eq!(s.format, "mp3");
-        assert!(!s.proxy_enabled, "the proxy is off unless the user turns it on");
+        assert!(
+            !s.proxy_enabled,
+            "the proxy is off unless the user turns it on"
+        );
     }
 }

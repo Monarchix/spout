@@ -223,7 +223,10 @@ mod tests {
             "download {LINK} --format mp3 --bitrate 320k --threads 16"
         )));
         assert!(joined.contains("--output {artist}/{title}.{output-ext}"));
-        assert!(!joined.contains("--proxy"), "no proxy unless the user sets one");
+        assert!(
+            !joined.contains("--proxy"),
+            "no proxy unless the user sets one"
+        );
         let with_proxy = Settings {
             proxy_enabled: true,
             proxy_url: "http://127.0.0.1:8080".into(),

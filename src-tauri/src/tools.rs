@@ -203,7 +203,10 @@ mod tests {
     #[test]
     #[ignore = "needs a proxy and the network"]
     fn live_proxy_reaches_youtube_music() {
-        let Some(url) = std::env::var("SPOUT_TEST_PROXY").ok().filter(|u| !u.is_empty()) else {
+        let Some(url) = std::env::var("SPOUT_TEST_PROXY")
+            .ok()
+            .filter(|u| !u.is_empty())
+        else {
             eprintln!("SPOUT_TEST_PROXY not set; skipped");
             return;
         };
