@@ -44,7 +44,7 @@ why one failed and retry it, and find what you downloaded later. It installs and
 its own tools, so there is nothing else to set up.
 
 <p align="center">
-  <b>🔗 Paste Spotify links</b> &nbsp;→&nbsp; <b>🎵 Each song found on YouTube</b> &nbsp;→&nbsp; <b>🏷️ Tagged files in your folder</b> &nbsp;→&nbsp; <b>📚 Library &amp; history</b>
+  <b>🔗 Paste Spotify links</b> &nbsp;→&nbsp; <b>🎵 Found on YouTube</b> &nbsp;→&nbsp; <b>🏷️ Tagged files</b> &nbsp;→&nbsp; <b>📚 Library &amp; history</b>
 </p>
 
 ## Features
