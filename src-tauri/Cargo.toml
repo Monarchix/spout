@@ -1,0 +1,43 @@
+[package]
+name = "spout"
+version = "0.1.0"
+edition = "2021"
+description = "A Windows desktop app for spotDL"
+license = "MIT"
+repository = "https://github.com/Monarchix/spout"
+
+[lib]
+name = "spout"
+path = "src/lib.rs"
+
+[[bin]]
+name = "spout"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+tauri-plugin-notification = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# Proxy reachability test only. HTTP proxies only: spotDL refuses SOCKS.
+ureq = "2"
+# Clipboard watcher.
+arboard = { version = "3", default-features = false }
+# Deleting from the library goes to the Recycle Bin, never a permanent delete.
+trash = "5"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+win32job = "2.1.0"
+sha2 = "0.11.3"
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[profile.release]
+opt-level = 2
+strip = true

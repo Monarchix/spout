@@ -1,0 +1,8 @@
+node_modules
+dist
+src-tauri/target
+src-tauri/gen
+screenshots/before/
+screenshots/after/
+screenshots/compare/
+.impeccable/

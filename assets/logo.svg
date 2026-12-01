@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" width="1024" height="1024">
+  <!-- Spout: a single music note in one flat colour (the app accent) on a
+       transparent ground. Authored on a 32-unit grid; the note is centred with
+       at least a 10% margin on every side.
+       The stem's right edge (x = 18.1) sits exactly on the note head's
+       rightmost point (head centre 13.727,20.6, rx 4.5, ry 3.5, rotated -22deg:
+       rightmost point = centre + (4.373, -0.636)), and the stem stops there,
+       so the edge flows tangentially into the head with no corner sticking out. -->
+  <g fill="#8b5cf6" transform="translate(16 16) scale(1.36) translate(-16.9 -15.05)">
+    <ellipse cx="13.727" cy="20.6" rx="4.5" ry="3.5" transform="rotate(-22 13.727 20.6)"/>
+    <path d="M15.4 19.964V7.300c0-.8.6-1.400 1.400-1.400.7 0 1.200.5 1.300 1.200.5 3.300 6.400 3.300 6.400 8.400 0 .6-.5 1.100-1.100 1.100-.5 0-.9-.3-1.100-.8-.6-1.700-2.100-2.600-4.200-3V19.964z"/>
+  </g>
+</svg>
