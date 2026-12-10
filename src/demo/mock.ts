@@ -9,7 +9,7 @@
 import { mockIPC, mockWindows } from "@tauri-apps/api/mocks";
 import { emit } from "@tauri-apps/api/event";
 
-import type { DepsStatus, HistoryEntry, Job, LogLine, Settings, Song, Track } from "../api";
+import type { DepsStatus, HistoryEntry, Job, LibrarySong, LogLine, Playlist, Settings, Song, Track } from "../api";
 
 const q = new URLSearchParams(location.search);
 const scenario = q.get("demo") || "running";
@@ -214,6 +214,63 @@ const TRACKS: Track[] =
       })
     : [];
 
+// ── Music library (player screens) ──
+const ALBUMS = ["Night Ferry", "Low Sun", "Paper Rooms", "Salt Roads"];
+const SONGS: LibrarySong[] = TRACKS.map((t, i) => ({
+  path: t.path,
+  title: t.title,
+  artist: t.artist,
+  album: i % 5 === 4 ? "" : ALBUMS[i % ALBUMS.length],
+  album_artist: t.artist,
+  track: (i % 9) + 1,
+  duration: t.duration ?? 201,
+  bitrate: 320,
+  has_cover: i % 6 !== 5,
+  ext: "mp3",
+  size: t.size,
+  modified: t.modified,
+}));
+let PLAYLISTS: Playlist[] = SONGS.length
+  ? [
+      { name: "Late Night Drive", songs: SONGS.filter((_, i) => i % 3 === 0).map((s) => s.path) },
+      { name: "Sunday Morning", songs: SONGS.slice(4, 12).map((s) => s.path) },
+    ]
+  : [];
+
+/** A made-up cover: two colours from the album name, as JPEG bytes. */
+async function demoCover(path: string, size: number): Promise<ArrayBuffer> {
+  const song = SONGS.find((s) => s.path === path);
+  if (!song?.has_cover) throw new Error("no cover");
+  const seed = [...(song.album || song.title)].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+  const px = Math.min(size || 512, 512);
+  const c = new OffscreenCanvas(px, px);
+  const g = c.getContext("2d")!;
+  const grad = g.createLinearGradient(0, 0, px, px);
+  grad.addColorStop(0, `hsl(${seed % 360} 62% 52%)`);
+  grad.addColorStop(1, `hsl(${(seed >> 8) % 360} 58% 22%)`);
+  g.fillStyle = grad;
+  g.fillRect(0, 0, px, px);
+  g.fillStyle = "rgba(255,255,255,0.18)";
+  g.beginPath();
+  g.arc(px * 0.68, px * 0.34, px * (0.18 + (seed % 7) / 40), 0, Math.PI * 2);
+  g.fill();
+  return (await c.convertToBlob({ type: "image/jpeg", quality: 0.9 })).arrayBuffer();
+}
+
+/** Three minutes of a soft tone, so the player (and its seek bar) has something to play. */
+function demoTone(): string {
+  const rate = 8000;
+  const n = rate * 180;
+  const buf = new DataView(new ArrayBuffer(44 + n * 2));
+  const w = (o: number, t: string) => [...t].forEach((ch, i) => buf.setUint8(o + i, ch.charCodeAt(0)));
+  w(0, "RIFF"); buf.setUint32(4, 36 + n * 2, true); w(8, "WAVEfmt ");
+  buf.setUint32(16, 16, true); buf.setUint16(20, 1, true); buf.setUint16(22, 1, true);
+  buf.setUint32(24, rate, true); buf.setUint32(28, rate * 2, true); buf.setUint16(32, 2, true); buf.setUint16(34, 16, true);
+  w(36, "data"); buf.setUint32(40, n * 2, true);
+  for (let i = 0; i < n; i++) buf.setInt16(44 + i * 2, Math.sin((i / rate) * 2 * Math.PI * 220) * 300, true);
+  return URL.createObjectURL(new Blob([buf], { type: "audio/wav" }));
+}
+
 /** Local "YYYY-MM-DDTHH:MM:SS", the way Spout writes history dates. */
 function daysAgo(days: number, hour: number, minute: number): string {
   const d = new Date();
@@ -251,6 +308,7 @@ function deps(): DepsStatus {
       { id: "spotdl", name: "spotDL", version: installing ? null : "4.6.0+spout.1", installed: !installing, custom: false, path: "" },
       { id: "ytdlp", name: "yt-dlp", version: installing ? null : "2026.11.24", installed: !installing, custom: false, path: "" },
       { id: "ffmpeg", name: "ffmpeg + ffprobe", version: installing ? null : "8.0.1", installed: !installing, custom: false, path: "" },
+      { id: "deno", name: "Deno", version: installing ? null : "2.9.9", installed: !installing, custom: false, path: "" },
     ],
     last_check: installing ? null : daysAgo(0, 9, 40),
     last_error: null,
@@ -310,6 +368,20 @@ export function installDemo(): void {
           return HISTORY;
         case "scan_library":
           return TRACKS;
+        case "music_library":
+          return SONGS;
+        case "cover":
+          return demoCover(String(a.path), Number(a.size));
+        case "playlists":
+          return PLAYLISTS;
+        case "save_playlist": {
+          const name = String(a.name).trim();
+          PLAYLISTS = [...PLAYLISTS.filter((p) => p.name !== name), { name, songs: a.songs as string[] }];
+          return null;
+        }
+        case "delete_playlist":
+          PLAYLISTS = PLAYLISTS.filter((p) => p.name !== a.name);
+          return null;
         case "update_status":
           return { running: false, lines: [], ok: null };
         case "take_notices":
@@ -321,13 +393,15 @@ export function installDemo(): void {
         case "initial_screen":
           return q.get("screen");
         case "app_info":
-          return { version: "0.1.0", spotdl: "4.6.0+spout.1" };
+          return { version: "0.2.0", spotdl: "4.6.0+spout.1" };
         default:
           return null;
       }
     },
     { shouldMockEvents: true },
   );
+  const tone = demoTone();
+  (window as unknown as { __TAURI_INTERNALS__: { convertFileSrc: () => string } }).__TAURI_INTERNALS__.convertFileSrc = () => tone;
 
   // ?toast=1 shows the "link finished" notice a moment after start.
   if (q.get("toast") === "1") {

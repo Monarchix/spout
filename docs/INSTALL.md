@@ -5,7 +5,6 @@ tools on first start. You only do it once.
 
 - [1. Install the app](#1-install-the-app)
 - [2. First start](#2-first-start)
-- [3. Optional: the portable exe](#3-optional-the-portable-exe)
 - [Uninstall](#uninstall)
 - [Build from source](#build-from-source)
 
@@ -40,17 +39,12 @@ Nothing else on your PC is changed.
 | spotDL (Spout's build) | finds and downloads the songs | inside Spout |
 | yt-dlp | downloads the audio from YouTube | PyPI |
 | ffmpeg + ffprobe | converts the audio, reads song lengths | gyan.dev |
+| Deno | lets yt-dlp read YouTube's player | GitHub (Deno) |
 
 It takes a few minutes and about 450 MB on disk. A progress bar shows each step. When the
 sidebar footer says **Ready**, paste your first link on **Add**.
 
 Songs go to `Music\Spout` in your profile; change it in **Settings → Output**.
-
-## 3. Optional: the portable exe
-
-`Spout_x.y.z_x64_portable.exe` runs without installing. Put it in a folder you can write
-to (not `Program Files`): it keeps its tools in a `deps` folder next to itself. Settings
-and history are shared with the installed app.
 
 ## Uninstall
 

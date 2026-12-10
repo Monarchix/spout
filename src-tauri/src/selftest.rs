@@ -157,8 +157,8 @@ pub fn bootstrap() -> i32 {
     });
     let st = crate::deps::load_state(&root);
     println!(
-        "bootstrap: uv {:?}, spotDL {:?}, yt-dlp {:?}, ffmpeg {:?}",
-        st.uv_version, st.spotdl_version, st.ytdlp_version, st.ffmpeg_version
+        "bootstrap: uv {:?}, spotDL {:?}, yt-dlp {:?}, ffmpeg {:?}, Deno {:?}",
+        st.uv_version, st.spotdl_version, st.ytdlp_version, st.ffmpeg_version, st.deno_version
     );
     match result {
         Ok(()) if crate::deps::ready(&s) => {

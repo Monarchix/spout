@@ -14,6 +14,7 @@ import {
 import { Button, Card, Meta, Page, Progress } from "../components/ui";
 import { Divider } from "../components/extra";
 import { bytes as formatBytes, sinceLabel } from "../lib/format";
+import { isAndroid, isMac } from "../lib/platform";
 
 /** What each tool is for, in a line, so the list explains itself. */
 const PURPOSE: Record<DepsItem["id"], string> = {
@@ -21,10 +22,11 @@ const PURPOSE: Record<DepsItem["id"], string> = {
   spotdl: "Reads Spotify and finds each song on YouTube",
   ytdlp: "Downloads the audio from YouTube",
   ffmpeg: "Converts the audio and reads song lengths",
+  deno: "Lets yt-dlp read YouTube's player",
 };
 
 /**
- * Spout's own tools: uv, spotDL, yt-dlp and ffmpeg, kept in the deps folder
+ * Spout's own tools: uv, spotDL, yt-dlp, ffmpeg and Deno, kept in the deps folder
  * next to the app. Installs itself on first run; this screen shows what is
  * there, which versions, when they were checked, and offers "Check now".
  */
@@ -97,24 +99,28 @@ export function Setup({
           ) : (
             <span style={{ color: "var(--red)" }}>Something is missing</span>
           ),
-          status.last_check ? `Checked ${sinceLabel(status.last_check)}` : "Not checked yet",
+          !isAndroid && (status.last_check ? `Checked ${sinceLabel(status.last_check)}` : "Not checked yet"),
         ]}
       />
     );
 
   return (
     <Page
+      width={760}
       title="Tools"
       meta={meta}
       actions={
-        <Button
-          variant={firstRun ? "primary" : "secondary"}
-          onClick={() => act(api.depsCheckNow)}
-          loading={starting || running}
-          title="Install anything missing and update anything outdated, now"
-        >
-          {running ? (firstRun ? "Installing" : "Checking") : firstRun ? "Install now" : "Check for updates"}
-        </Button>
+        // On Android the tools come inside the app: nothing to install or update.
+        !isAndroid && (
+          <Button
+            variant={firstRun ? "primary" : "secondary"}
+            onClick={() => act(api.depsCheckNow)}
+            loading={starting || running}
+            title="Install anything missing and update anything outdated, now"
+          >
+            {running ? (firstRun ? "Installing" : "Checking") : firstRun ? "Install now" : "Check for updates"}
+          </Button>
+        )
       }
     >
       <div className="grid gap-3">
@@ -124,8 +130,9 @@ export function Setup({
               <div className="min-w-0 flex-1">
                 <div className="t-title">Getting Spout ready</div>
                 <p className="t-body mt-0.5" style={{ color: "var(--fg-secondary)" }}>
-                  Spout downloads its own copy of the tools it needs into one folder (about 450 MB on disk). This happens
-                  once; nothing else on this PC changes. Links you add meanwhile wait.
+                  {isAndroid
+                    ? "Spout unpacks the tools that come inside it (about 270 MB). This happens once after each install or update. Links you add meanwhile wait."
+                    : `Spout downloads its own copy of the tools it needs into one folder (about 450 MB on disk). This happens once; nothing else on this ${isMac ? "Mac" : "PC"} changes. Links you add meanwhile wait.`}
                 </p>
               </div>
               <div className="shrink-0 text-right">
@@ -148,7 +155,9 @@ export function Setup({
               <div className="min-w-0 flex-1">
                 <div className="t-label">The last check did not finish</div>
                 <p className="t-caption mt-0.5 whitespace-pre-wrap selectable">{status.last_error}</p>
-                <p className="t-caption mt-1">The working copies stay in use. Spout tries again later, or now with the button above.</p>
+                <p className="t-caption mt-1">
+                  The working copies stay in use. Spout tries again later, or now with the button above.
+                </p>
               </div>
             </div>
           </Card>
@@ -162,7 +171,7 @@ export function Setup({
           ))}
         </Card>
 
-        {status?.ready && (
+        {status?.ready && !isAndroid && (
           <Card>
             <div className="grid gap-3.5">
               <div className="flex items-center gap-3">
@@ -171,8 +180,9 @@ export function Setup({
                     Updates
                   </div>
                   <div className="t-caption">
-                    With automatic updates on, Spout looks for a newer yt-dlp and ffmpeg once a day while nothing downloads, and uses one only
-                    after it passes a check. spotDL is Spout's own build and changes only with a new Spout.
+                    With automatic updates on, Spout looks for a newer yt-dlp, ffmpeg and Deno once a day while nothing
+                    downloads, and uses one only after it passes a check. spotDL is Spout's own build and changes only
+                    with a new Spout.
                   </div>
                 </div>
                 <Button size="sm" variant="plain" onClick={onOpenSettings}>
@@ -236,7 +246,10 @@ function ItemRow({ item, progress, running }: { item: DepsItem; progress?: DepsP
   const state = item.custom
     ? { icon: <CheckCircle2 size={15} style={{ color: "var(--fg-tertiary)" }} />, text: "Your own copy" }
     : working
-      ? { icon: <Loader2 size={15} className="animate-spin" style={{ color: "var(--amber)" }} />, text: progress?.stage ?? "" }
+      ? {
+          icon: <Loader2 size={15} className="animate-spin" style={{ color: "var(--amber)" }} />,
+          text: progress?.stage ?? "",
+        }
       : item.installed
         ? { icon: <CheckCircle2 size={15} style={{ color: "var(--green)" }} />, text: "Installed" }
         : running
@@ -254,10 +267,20 @@ function ItemRow({ item, progress, running }: { item: DepsItem; progress?: DepsP
             <span className="t-body" style={{ fontWeight: 600 }}>
               {item.name}
             </span>
-            {item.version && <span className="t-body tnum" style={{ color: "var(--fg-secondary)" }}>{item.version}</span>}
+            {item.version && (
+              <span className="t-body tnum" style={{ color: "var(--fg-secondary)" }}>
+                {item.version}
+              </span>
+            )}
           </div>
           <div className="t-caption truncate">
-            {item.custom ? <span className="mono" title={item.path}>{item.path || "Set in Settings"}</span> : PURPOSE[item.id]}
+            {item.custom ? (
+              <span className="mono" title={item.path}>
+                {item.path || "Set in Settings"}
+              </span>
+            ) : (
+              PURPOSE[item.id]
+            )}
           </div>
         </div>
         <span className="t-caption shrink-0 tnum" style={working ? { color: "var(--amber)" } : undefined}>

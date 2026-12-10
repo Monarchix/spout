@@ -15,6 +15,7 @@ import {
 import { applyTheme, storedTheme, type Theme } from "../lib/theme";
 import { Button, Field, Input, Meta, Page, Pill } from "../components/ui";
 import { Choice, Divider, Section, Select, Slider, Toggle } from "../components/extra";
+import { exe, isAndroid, isMac, OS_NAME as OS } from "../lib/platform";
 
 const SECTIONS = [
   { id: "s-output", label: "Output" },
@@ -24,7 +25,7 @@ const SECTIONS = [
   { id: "s-alerts", label: "Notifications" },
   { id: "s-look", label: "Appearance" },
   { id: "s-about", label: "About" },
-];
+].filter((s) => !(isAndroid && s.id === "s-tools"));
 
 const REPO = "https://github.com/Monarchix/spout";
 const SPOTDL_REPO = "https://github.com/spotDL/spotify-downloader";
@@ -72,13 +73,19 @@ export function SettingsScreen({
   }, [saved]);
 
   useEffect(() => {
-    api.dataFolder().then(setDataFolder).catch(() => {});
+    api
+      .dataFolder()
+      .then(setDataFolder)
+      .catch(() => {});
   }, []);
 
   // Re-check the tools whenever a path stops changing for a moment.
   useEffect(() => {
     const timer = setTimeout(() => {
-      api.checkTools(settings).then(setTools).catch(() => setTools(null));
+      api
+        .checkTools(settings)
+        .then(setTools)
+        .catch(() => setTools(null));
     }, 350);
     return () => clearTimeout(timer);
   }, [settings.spotdl_path, settings.ffmpeg_path, settings.output_dir]);
@@ -112,7 +119,8 @@ export function SettingsScreen({
   const pickExe = async (key: "spotdl_path" | "ffmpeg_path", title: string) => {
     const picked = await open({
       title,
-      filters: [{ name: "Programs", extensions: ["exe"] }],
+      // Mac programs have no extension to filter on.
+      filters: isMac ? [] : [{ name: "Programs", extensions: ["exe"] }],
       defaultPath: settings[key] || undefined,
     });
     if (typeof picked === "string") update({ [key]: picked } as Partial<Settings>);
@@ -123,6 +131,7 @@ export function SettingsScreen({
 
   return (
     <Page
+      width={760}
       title="Settings"
       meta={
         dirty ? (
@@ -149,19 +158,26 @@ export function SettingsScreen({
       actions={
         <>
           {dirty && (
-            <Button variant="plain" onClick={() => setSettings(saved)} title="Throw away the changes you have not saved">
+            <Button
+              variant="plain"
+              onClick={() => setSettings(saved)}
+              title="Throw away the changes you have not saved"
+            >
               Discard
             </Button>
           )}
-          <Button variant="primary" onClick={save} loading={saving} disabled={!dirty}>
-            Save
-          </Button>
+          {/* A phone has no room for a Save that cannot be pressed yet. */}
+          <span className={dirty || saving ? "contents" : "contents max-sm:hidden"}>
+            <Button variant="primary" onClick={save} loading={saving} disabled={!dirty}>
+              Save
+            </Button>
+          </span>
         </>
       }
     >
-      <div className="grid gap-6 max-w-[760px]">
+      <div className="grid gap-6">
         <Section id="s-output" title="Output" body="Where songs are saved, and in what shape.">
-          <div className="grid grid-cols-[1fr_auto] gap-2.5 items-end">
+          <div className={`grid ${isAndroid ? "" : "grid-cols-[1fr_auto]"} gap-2.5 items-end`}>
             <Field
               label="Save to"
               hint={
@@ -172,9 +188,11 @@ export function SettingsScreen({
             >
               <Input value={settings.output_dir} onChange={(v) => update({ output_dir: v })} mono />
             </Field>
-            <div className="pb-[22px]">
-              <Button onClick={pickFolder}>Browse</Button>
-            </div>
+            {!isAndroid && (
+              <div className="pb-[22px]">
+                <Button onClick={pickFolder}>Browse</Button>
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-2 gap-2.5">
@@ -183,7 +201,10 @@ export function SettingsScreen({
                 label="Format"
                 value={settings.format}
                 onChange={(v) => update({ format: v })}
-                options={FORMATS.map((f) => ({ value: f, label: f.toUpperCase() }))}
+                options={FORMATS.map((f) => ({
+                  value: f,
+                  label: f.toUpperCase(),
+                }))}
               />
             </Field>
             <Field label="Bitrate" hint="Auto keeps whatever YouTube provides.">
@@ -191,7 +212,10 @@ export function SettingsScreen({
                 label="Bitrate"
                 value={settings.bitrate}
                 onChange={(v) => update({ bitrate: v })}
-                options={BITRATES.map((b) => ({ value: b, label: b === "auto" ? "Auto" : b.replace("k", " kbps") }))}
+                options={BITRATES.map((b) => ({
+                  value: b,
+                  label: b === "auto" ? "Auto" : b.replace("k", " kbps"),
+                }))}
               />
             </Field>
           </div>
@@ -205,7 +229,7 @@ export function SettingsScreen({
 
           <div>
             <div className="t-label mb-1.5">When a song is already on disk</div>
-            <div className="flex gap-2">
+            <div className="flex flex-col sm:flex-row gap-2">
               <Choice
                 active={settings.overwrite === "skip"}
                 onClick={() => update({ overwrite: "skip" })}
@@ -253,81 +277,95 @@ export function SettingsScreen({
           title="Speed"
           body="How many songs of one album or playlist download at the same time. Links themselves run one after another."
         >
-          <Slider label="Songs at once" value={settings.threads} min={1} max={32} onChange={(v) => update({ threads: v })} />
+          <Slider
+            label="Songs at once"
+            value={settings.threads}
+            min={1}
+            max={32}
+            onChange={(v) => update({ threads: v })}
+          />
         </Section>
 
         <NetworkCard settings={settings} update={update} />
 
-        <Section
-          id="s-tools"
-          title="Tools"
-          body="Spout keeps its own spotDL, yt-dlp and ffmpeg. Leave a path empty to use those; fill one in only to use a copy of your own."
-        >
-          <Toggle
-            label="Keep the tools up to date"
-            hint="Once a day, while nothing is downloading, Spout installs newer versions of yt-dlp and ffmpeg and uses them only after they pass a check. spotDL is Spout's own build and is never swapped for another."
-            checked={settings.auto_update}
-            onChange={(v) => update({ auto_update: v })}
-          />
-          <Divider />
-          <ToolPath
-            label="spotdl.exe"
-            value={settings.spotdl_path}
-            onChange={(v) => update({ spotdl_path: v })}
-            onBrowse={() => pickExe("spotdl_path", "Find spotdl.exe")}
-            found={tools?.spotdl_exists}
-            detail={tools?.spotdl_version ? `Version ${tools.spotdl_version}` : undefined}
-          />
-          <ToolPath
-            label="ffmpeg.exe"
-            value={settings.ffmpeg_path}
-            onChange={(v) => update({ ffmpeg_path: v })}
-            onBrowse={() => pickExe("ffmpeg_path", "Find ffmpeg.exe")}
-            found={tools?.ffmpeg_exists}
-            detail={
-              tools
-                ? tools.ffprobe_found
-                  ? "ffprobe found, so the Library can show song lengths"
-                  : "ffprobe was not found, so the Library cannot show song lengths"
-                : undefined
-            }
-          />
-          {settings.spotdl_path.trim() !== "" && <UpdatePanel onError={onError} dirty={dirty} />}
-          <Divider />
-          <div className="flex items-center gap-3">
-            <span className="t-caption flex-1">Versions, the last check and the tools folder are on the Tools screen.</span>
-            <Button size="sm" variant="plain" onClick={onOpenSetup}>
-              Open Tools
-            </Button>
-          </div>
-        </Section>
+        {!isAndroid && (
+          <Section
+            id="s-tools"
+            title="Tools"
+            body="Spout keeps its own spotDL, yt-dlp and ffmpeg. Leave a path empty to use those; fill one in only to use a copy of your own."
+          >
+            <Toggle
+              label="Keep the tools up to date"
+              hint="Once a day, while nothing is downloading, Spout installs newer versions of yt-dlp and ffmpeg and uses them only after they pass a check. spotDL is Spout's own build and is never swapped for another."
+              checked={settings.auto_update}
+              onChange={(v) => update({ auto_update: v })}
+            />
+            <Divider />
+            <ToolPath
+              label={exe("spotdl")}
+              value={settings.spotdl_path}
+              onChange={(v) => update({ spotdl_path: v })}
+              onBrowse={() => pickExe("spotdl_path", `Find ${exe("spotdl")}`)}
+              found={tools?.spotdl_exists}
+              detail={tools?.spotdl_version ? `Version ${tools.spotdl_version}` : undefined}
+            />
+            <ToolPath
+              label={exe("ffmpeg")}
+              value={settings.ffmpeg_path}
+              onChange={(v) => update({ ffmpeg_path: v })}
+              onBrowse={() => pickExe("ffmpeg_path", `Find ${exe("ffmpeg")}`)}
+              found={tools?.ffmpeg_exists}
+              detail={
+                tools
+                  ? tools.ffprobe_found
+                    ? "ffprobe found, so the Library can show song lengths"
+                    : "ffprobe was not found, so the Library cannot show song lengths"
+                  : undefined
+              }
+            />
+            {settings.spotdl_path.trim() !== "" && <UpdatePanel onError={onError} dirty={dirty} />}
+            <Divider />
+            <div className="flex items-center gap-3">
+              <span className="t-caption flex-1">
+                Versions, the last check and the tools folder are on the Tools screen.
+              </span>
+              <Button size="sm" variant="plain" onClick={onOpenSetup}>
+                Open Tools
+              </Button>
+            </div>
+          </Section>
+        )}
 
         <Section id="s-alerts" title="Notifications">
           <Toggle
-            label="Show a Windows notification when a link finishes"
+            label={
+              isAndroid
+                ? "Show a notification when a link finishes"
+                : `Show a ${OS} notification when a link finishes`
+            }
             hint="With how many songs were downloaded, skipped and failed. A notice inside the window appears either way."
             checked={settings.notifications}
             onChange={(v) => update({ notifications: v })}
           />
-          <Toggle
-            label="Watch the clipboard"
-            hint="Spotify links you copy in any app are added to the queue by themselves."
-            checked={settings.clipboard_watch}
-            onChange={(v) => update({ clipboard_watch: v })}
-          />
+          {!isAndroid && (
+            <Toggle
+              label="Watch the clipboard"
+              hint="Spotify links you copy in any app are added to the queue by themselves."
+              checked={settings.clipboard_watch}
+              onChange={(v) => update({ clipboard_watch: v })}
+            />
+          )}
         </Section>
 
         <AppearanceCard />
 
         <Section id="s-about" title="About">
-          <div className="flex items-center gap-3">
-            <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="min-w-[200px] flex-1">
               <div className="t-body" style={{ fontWeight: 500 }}>
                 <Meta items={[`Spout ${__APP_VERSION__}`, spotdlVersion && `spotDL ${spotdlVersion}`]} />
               </div>
-              <div className="t-caption">
-                A desktop front-end for spotDL. Free and open source under the MIT licence.
-              </div>
+              <div className="t-caption">A front-end for spotDL. Free and open source under the MIT licence.</div>
             </div>
             <Button size="sm" variant="plain" onClick={() => api.openLink(REPO).catch((e) => onError(errorMessage(e)))}>
               Source code
@@ -341,8 +379,8 @@ export function SettingsScreen({
             </Button>
           </div>
           <Divider />
-          <div className="flex items-center gap-3">
-            <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-3">
+            <div className="min-w-[200px] flex-1">
               <div className="t-body" style={{ fontWeight: 500 }}>
                 Spout's own files
               </div>
@@ -354,7 +392,12 @@ export function SettingsScreen({
             <Button
               size="sm"
               variant="plain"
-              onClick={() => api.defaultSettings().then((d) => update(d)).catch((e) => onError(errorMessage(e)))}
+              onClick={() =>
+                api
+                  .defaultSettings()
+                  .then((d) => update(d))
+                  .catch((e) => onError(errorMessage(e)))
+              }
               title="Put every setting back to how it started. Nothing is saved until you press Save."
             >
               Reset to defaults
@@ -391,40 +434,40 @@ function NetworkCard({ settings, update }: { settings: Settings; update: (p: Par
       title="Network"
       body="Only needed where YouTube or Spotify is blocked. Most people leave this off."
     >
-        <Toggle
-          label="Download through a proxy"
-          hint="While this is on, every download and update goes through the proxy."
-          checked={settings.proxy_enabled}
-          onChange={(v) => update({ proxy_enabled: v })}
-        />
-        <div className="grid grid-cols-[1fr_auto] gap-2.5 items-end">
-          <Field
-            label="Proxy address"
-            hint="http:// with a numeric address and a port, like http://127.0.0.1:8080. spotDL does not take socks5:// or names like localhost."
-          >
-            <Input
-              value={settings.proxy_url}
-              onChange={(v) => update({ proxy_url: v })}
-              mono
-              placeholder="http://127.0.0.1:8080"
-              onEnter={test}
-            />
-          </Field>
-          <div className="pb-[22px]">
-            <Button onClick={test} loading={testing} title="Try to reach music.youtube.com through this proxy">
-              Test proxy
-            </Button>
-          </div>
+      <Toggle
+        label="Download through a proxy"
+        hint="While this is on, every download and update goes through the proxy."
+        checked={settings.proxy_enabled}
+        onChange={(v) => update({ proxy_enabled: v })}
+      />
+      <div className={`grid ${isAndroid ? "" : "grid-cols-[1fr_auto]"} gap-2.5 items-end`}>
+        <Field
+          label="Proxy address"
+          hint="http:// with a numeric address and a port, like http://127.0.0.1:8080. spotDL does not take socks5:// or names like localhost."
+        >
+          <Input
+            value={settings.proxy_url}
+            onChange={(v) => update({ proxy_url: v })}
+            mono
+            placeholder="http://127.0.0.1:8080"
+            onEnter={test}
+          />
+        </Field>
+        <div className="pb-[22px]">
+          <Button onClick={test} loading={testing} title="Try to reach music.youtube.com through this proxy">
+            Test proxy
+          </Button>
         </div>
-        {result && (
-          <div className="flex items-center gap-2" role="status">
-            <Pill tone={result.ok ? "green" : "red"}>{result.ok ? "OK" : "Failed"}</Pill>
-            <span className="t-caption selectable break-words min-w-0">
-              {result.detail}
-              {result.ok ? ` in ${(result.millis / 1000).toFixed(1)}s` : ""}
-            </span>
-          </div>
-        )}
+      </div>
+      {result && (
+        <div className="flex items-center gap-2" role="status">
+          <Pill tone={result.ok ? "green" : "red"}>{result.ok ? "OK" : "Failed"}</Pill>
+          <span className="t-caption selectable break-words min-w-0">
+            {result.detail}
+            {result.ok ? ` in ${(result.millis / 1000).toFixed(1)}s` : ""}
+          </span>
+        </div>
+      )}
     </Section>
   );
 }
@@ -538,7 +581,11 @@ function UpdatePanel({ onError, dirty }: { onError: (m: string) => void; dirty: 
         <div
           ref={box}
           className="mono selectable overflow-auto mt-2.5 px-2.5 py-2 rounded-[var(--r-md)] whitespace-pre-wrap break-all"
-          style={{ maxHeight: 180, background: "var(--sunken)", color: "var(--fg-secondary)" }}
+          style={{
+            maxHeight: 180,
+            background: "var(--sunken)",
+            color: "var(--fg-secondary)",
+          }}
         >
           {lines.length === 0 ? "Starting…" : lines.join("\n")}
         </div>
@@ -555,9 +602,9 @@ function AppearanceCard() {
   };
 
   return (
-    <Section id="s-look" title="Appearance" body="Follows Windows unless you pick one. Applies at once.">
+    <Section id="s-look" title="Appearance" body={`Follows ${OS} unless you pick one. Applies at once.`}>
       <div className="flex gap-2">
-        <Choice active={theme === "system"} onClick={() => pick("system")} title="System" body="Match Windows" />
+        <Choice active={theme === "system"} onClick={() => pick("system")} title="System" body={`Match ${OS}`} />
         <Choice active={theme === "light"} onClick={() => pick("light")} title="Light" body="Always light" />
         <Choice active={theme === "dark"} onClick={() => pick("dark")} title="Dark" body="Always dark" />
       </div>

@@ -1,0 +1,189 @@
+name: macOS
+
+# Proves Spout on real Macs: unit tests on Apple silicon and Intel, an
+# unsigned universal Spout.app and .dmg, and an end-to-end run of that very
+# bundle on both chips (scripts/mac-e2e.sh): first-launch tool install, one
+# real Spotify download with tags and cover, playback, Show in folder,
+# reopen, the automatic update, and Move to the Trash. Screenshots of every
+# step are kept as artifacts. It never creates a release.
+# "Unsigned" means no Apple Developer ID: the app carries only an ad-hoc
+# signature, so Gatekeeper still asks the user to confirm the first launch.
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "src-tauri/**"
+      - "src/**"
+      - "scripts/mac-e2e.*"
+      - "package*.json"
+      - ".github/workflows/macos.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # Nothing here pushes; the token stays out of .git/config.
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - name: TypeScript tests
+        run: npm test
+      - name: Type check and front-end build
+        run: npm run build
+      - name: Clippy (macOS)
+        # The Windows build never compiles the macOS-only branches.
+        run: cargo clippy --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+      - name: Rust tests (macOS)
+        run: cargo test --manifest-path src-tauri/Cargo.toml
+
+  build:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # Nothing here pushes; the token stays out of .git/config.
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin, x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: npm ci
+      - name: Build the universal app and dmg
+        # The config's `targets` stays NSIS for Windows; the Mac bundles are
+        # asked for here.
+        run: npx tauri build --target universal-apple-darwin --bundles app,dmg
+      - name: Check the app bundle
+        # Fails if the app is not universal, its ad-hoc signature is broken
+        # (macOS then calls the download "damaged"), or Info.plist is bad.
+        run: |
+          set -euo pipefail
+          APP=src-tauri/target/universal-apple-darwin/release/bundle/macos/Spout.app
+          for bin in "$APP"/Contents/MacOS/*; do
+            info=$(lipo -archs "$bin")
+            echo "$(basename "$bin"): $info"
+            [[ "$info" == *arm64* && "$info" == *x86_64* ]] || { echo "::error::$bin is not universal"; exit 1; }
+          done
+          plutil -lint "$APP/Contents/Info.plist"
+          plutil -p "$APP/Contents/Info.plist" | grep -E "CFBundleIdentifier|CFBundleIconFile|LSMinimumSystemVersion"
+          test -f "$APP/Contents/Resources/icon.icns"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          codesign -dv "$APP" 2>&1 | grep -E "Identifier|Signature|Format"
+          # The UI test hook is only in the `--features e2e` build below.
+          if grep -q SPOUT_E2E "$APP/Contents/MacOS/spout"; then
+            echo "::error::the shipped app contains the e2e test hook"; exit 1
+          fi
+      - name: Check the dmg
+        run: |
+          set -euo pipefail
+          DMG=$(ls src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg)
+          hdiutil verify "$DMG"
+          MNT=$(mktemp -d)
+          hdiutil attach "$DMG" -nobrowse -readonly -mountpoint "$MNT"
+          trap 'hdiutil detach "$MNT" -force || true' EXIT
+          ls -la "$MNT"
+          test -d "$MNT/Spout.app"
+          test -L "$MNT/Applications"
+          codesign --verify --deep --strict "$MNT/Spout.app"
+      - name: Zip the .app
+        # `ditto` keeps the bundle's symlinks and extended attributes intact.
+        run: |
+          cd src-tauri/target/universal-apple-darwin/release/bundle/macos
+          ditto -c -k --keepParent Spout.app Spout.app.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: spout-macos-universal
+          path: |
+            src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+            src-tauri/target/universal-apple-darwin/release/bundle/macos/Spout.app.zip
+          if-no-files-found: error
+      - name: Build the test copy (with the UI test hook)
+        # Same app plus `--features e2e`, for the e2e job only. Built after the
+        # shipped files are uploaded, so it never replaces them.
+        run: |
+          set -euo pipefail
+          npx tauri build --target universal-apple-darwin --bundles app,dmg --features e2e
+          grep -q SPOUT_E2E src-tauri/target/universal-apple-darwin/release/bundle/macos/Spout.app/Contents/MacOS/spout
+      - uses: actions/upload-artifact@v4
+        with:
+          name: spout-macos-e2e
+          path: src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+          # The test copy (with the UI hook) is only for the e2e job.
+          retention-days: 1
+
+  e2e:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          # Nothing here pushes; the token stays out of .git/config.
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: spout-macos-e2e
+          path: dist-mac
+      - name: Install the app from the dmg
+        # As a user would: open the dmg and copy Spout.app to Applications.
+        run: |
+          set -euo pipefail
+          DMG=$(find dist-mac -name '*.dmg' -print -quit)
+          MNT=$(mktemp -d)
+          hdiutil attach "$DMG" -nobrowse -readonly -mountpoint "$MNT"
+          ditto "$MNT/Spout.app" /Applications/Spout.app
+          hdiutil detach "$MNT"
+          echo "running on $(uname -m), macOS $(sw_vers -productVersion)"
+      - name: End-to-end run of the built app
+        run: bash scripts/mac-e2e.sh /Applications/Spout.app "e2e-${{ matrix.os }}"
+      - name: Why the download failed (yt-dlp with Spout's own Deno)
+        if: failure()
+        run: |
+          DEPS="$HOME/Library/Application Support/Spout/deps"
+          YT=$(ls "$DEPS"/venv-*/bin/yt-dlp | head -1)
+          DENO_DIR=$(dirname "$(ls "$DEPS"/deno-*/deno | head -1)")
+          URL="https://music.youtube.com/watch?v=DxC-PpNdwxo"
+          "$YT" --version; "$DENO_DIR/deno" --version
+          PATH="$DENO_DIR:$PATH" "$YT" -v -f bestaudio --no-playlist -o "$RUNNER_TEMP/try.%(ext)s" "$URL" 2>&1 | tail -40 || true
+          rm -f "$RUNNER_TEMP"/try.*
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: e2e-${{ matrix.os }}
+          path: e2e-${{ matrix.os }}
+          if-no-files-found: warn

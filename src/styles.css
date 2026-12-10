@@ -59,8 +59,9 @@
 
   /* The system stack. Segoe UI Variable ships optical sizing and real tracking
      tables on Windows 11; a bundled webfont would be a downgrade here. */
-  --font: "Segoe UI Variable Display", "Segoe UI Variable Text", "SF Pro Text",
-    -apple-system, "Segoe UI", system-ui, sans-serif;
+  --font:
+    "Segoe UI Variable Display", "Segoe UI Variable Text", "SF Pro Text", -apple-system, "Segoe UI", system-ui,
+    sans-serif;
   --font-mono: "Cascadia Mono", "SF Mono", ui-monospace, Consolas, monospace;
 }
 
@@ -178,7 +179,9 @@ body {
 /* Digits that tick must not reflow the column around them. */
 .tnum {
   font-variant-numeric: tabular-nums;
-  font-feature-settings: "tnum" 1, "ss01" 1;
+  font-feature-settings:
+    "tnum" 1,
+    "ss01" 1;
 }
 
 .mono {
@@ -221,13 +224,27 @@ button:not(:disabled),
   cursor: default; /* desktop apps do not use a hand cursor for buttons */
 }
 
-/* Feedback lands on pointer-down, not on release. Waiting for click feels dead. */
+/* Feedback lands on pointer-down, not on release. Waiting for click feels dead.
+   Only small buttons give under the pointer: a whole tile or row that shrinks
+   and snaps back reads as a glitch on a mouse. Touch keeps it for every
+   pressable, where the finger hides the tile and the give is the feedback. */
 .pressable {
-  transition: transform 90ms cubic-bezier(0.2, 0, 0, 1),
+  transition:
+    transform 90ms cubic-bezier(0.2, 0, 0, 1),
     background-color 140ms cubic-bezier(0.2, 0, 0, 1);
 }
-.pressable:active:not(:disabled) {
+.pressable:is(.btn, .btn-primary, .btn-danger, .btn-plain, .btn-link):active:not(:disabled) {
   transform: scale(0.97);
+}
+@media (hover: none) {
+  .pressable:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+  /* A full-width row that shrinks reads as a zoom: rows light up instead. */
+  .pressable:is(.song-row, .nav-item):active:not(:disabled) {
+    transform: none;
+    background-color: var(--fill-hover);
+  }
 }
 
 /* Focus rings stay obvious — this app is driven from the keyboard as much as
@@ -265,6 +282,11 @@ input[type="range"] {
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(120, 120, 128, 0.6);
   background-clip: content-box;
+}
+/* A phone scrolls by dragging the content: a drawn bar is only clutter.
+   Android only: a Windows touch screen keeps its scrollbars. */
+html.android ::-webkit-scrollbar {
+  display: none;
 }
 
 /* ── Status dots ─────────────────────────────────────────────────────────── */
@@ -320,12 +342,7 @@ input[type="range"] {
   position: absolute;
   inset: 0;
   transform: translateX(-100%);
-  background: linear-gradient(
-    90deg,
-    transparent,
-    color-mix(in srgb, var(--fg) 7%, transparent),
-    transparent
-  );
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--fg) 7%, transparent), transparent);
   animation: shimmer 1.5s infinite;
 }
 
@@ -437,10 +454,12 @@ select option {
 }
 .field:focus {
   outline: none;
-  box-shadow: inset 0 0 0 1px var(--tint), 0 0 0 3px var(--tint-quiet);
+  box-shadow:
+    inset 0 0 0 1px var(--tint),
+    0 0 0 3px var(--tint-quiet);
 }
 .field::placeholder {
-  color: var(--fg-tertiary);
+  color: var(--fg-secondary);
 }
 /* The field draws its own ring; the global outline would double it. */
 .field:focus-visible {
@@ -518,4 +537,764 @@ select option {
 
 .nav-item:hover:not([aria-current="page"]) {
   background: var(--fill);
+}
+
+/* ── Phones ──────────────────────────────────────────────────────────────────
+   Android: the sidebar becomes a bottom bar, text and targets grow to touch
+   sizes, and nothing sits under the status bar or the gesture bar. Tools has
+   no bar slot (its tools are built in there); Settings links to it. */
+/* Android draws edge to edge: keep clear of the status bar and camera cutout.
+   All zero on desktop. */
+.app-main,
+.app-nav {
+  padding-top: env(safe-area-inset-top);
+}
+.app-shell {
+  padding-left: env(safe-area-inset-left);
+  padding-right: env(safe-area-inset-right);
+}
+
+@media (max-width: 640px) {
+  body {
+    font-size: 15px;
+  }
+  .t-display {
+    font-size: 24px;
+  }
+  .t-title {
+    font-size: 18px;
+  }
+  .t-body {
+    font-size: 15px;
+  }
+  .t-label {
+    font-size: 14px;
+  }
+  .t-caption {
+    font-size: 12.5px;
+  }
+  .mono {
+    font-size: 12.5px;
+  }
+
+  .app-shell {
+    flex-direction: column-reverse;
+  }
+  .app-nav {
+    padding-top: 0;
+    width: 100% !important;
+    border-right: none !important;
+    border-top: 1px solid var(--hairline);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+  .app-nav-brand,
+  .app-status,
+  .nav-tools {
+    display: none !important;
+  }
+  .app-nav-list {
+    flex-direction: row;
+    padding: 4px 6px;
+    gap: 2px;
+  }
+  .app-nav-list .nav-item {
+    flex: 1 1 0;
+    flex-direction: column;
+    justify-content: center;
+    gap: 3px;
+    height: 56px;
+    padding: 0 2px;
+    font-size: 11.5px;
+  }
+  .app-nav-list .nav-item > span:first-of-type {
+    flex: none;
+  }
+  /* The queue count rides on the icon instead of after the label. */
+  .app-nav-list .nav-item [aria-label$="in the queue"] {
+    position: absolute;
+    top: 4px;
+    left: calc(50% + 6px);
+  }
+  .app-nav-list .nav-item svg {
+    width: 20px;
+    height: 20px;
+  }
+  .app-toasts {
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+  }
+
+  /* Touch targets: at least 40 px, fields 44 px. */
+  button.pressable {
+    min-height: 40px;
+  }
+  button.pressable[aria-label] {
+    min-width: 40px;
+  }
+  .field {
+    min-height: 44px;
+  }
+}
+
+/* Grid items default to min-width:auto, so one long path would widen the page.
+   In the base layer, so a utility like min-w-[200px] still wins. */
+@layer base {
+  @media (max-width: 640px) {
+    .app-main * {
+      min-width: 0;
+    }
+  }
+}
+
+/* ── Music (the phone's player and library) ─────────────────────────────── */
+.cover {
+  background: var(--fill);
+}
+.song-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 60px;
+}
+/* Three bars beside the song that is playing. */
+.eq i {
+  display: block;
+  width: 3px;
+  background: var(--tint);
+  border-radius: 1px;
+  animation: eq 0.9s ease-in-out infinite alternate;
+}
+.eq i:nth-child(2) {
+  animation-delay: -0.3s;
+}
+.eq i:nth-child(3) {
+  animation-delay: -0.6s;
+}
+@keyframes eq {
+  from {
+    height: 25%;
+  }
+  to {
+    height: 100%;
+  }
+}
+.chips {
+  scrollbar-width: none;
+}
+.chip {
+  background: var(--fill);
+  color: var(--fg);
+}
+.chip[aria-selected="true"] {
+  background: var(--tint);
+  color: #fff;
+}
+.tile-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 20px 14px;
+}
+/* A shelf that scrolls sideways, edge to edge. */
+.tile-row {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 136px;
+  gap: 14px;
+  overflow-x: auto;
+  margin: 0 -16px;
+  padding: 0 16px;
+  scrollbar-width: none;
+  scroll-snap-type: x mandatory;
+  scroll-padding: 0 16px;
+}
+.tile-row > * {
+  scroll-snap-align: start;
+}
+.quick-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 160px), 1fr));
+  gap: 8px;
+}
+.quick {
+  background: var(--fill);
+}
+.sheet {
+  box-shadow: var(--shadow-lg);
+}
+/* The Add tab is the one big action: a violet button in the middle of the bar. */
+.app-nav-list .nav-add > svg {
+  box-sizing: content-box;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: var(--tint);
+  color: #fff !important;
+}
+.app-nav-list .nav-add > div {
+  display: none;
+}
+
+/* Now playing: the cover, blurred and darkened, fills the screen behind it. */
+.now-playing {
+  color: #fff;
+  --fg: #fff;
+  --fg-secondary: rgba(255, 255, 255, 0.72);
+  --fg-tertiary: rgba(255, 255, 255, 0.45);
+  background: #17151f !important;
+}
+.np-backdrop {
+  filter: blur(48px) saturate(1.3);
+  transform: scale(1.3);
+  opacity: 0.85;
+}
+.np-shade {
+  background: linear-gradient(to bottom, rgba(18, 16, 26, 0.35), rgba(18, 16, 26, 0.82) 70%);
+}
+.np-title {
+  font-size: 22px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+.np-play {
+  background: var(--tint);
+  color: #fff;
+}
+.seek {
+  appearance: none;
+  height: 24px;
+  background: transparent;
+}
+.seek::-webkit-slider-runnable-track {
+  height: 4px;
+  border-radius: 2px;
+  background: linear-gradient(to right, var(--tint-hover) var(--fill), rgba(255, 255, 255, 0.22) var(--fill));
+}
+.seek::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin-top: -5px;
+  border-radius: 50%;
+  background: #fff;
+}
+/* Phone on its side: art on the left, controls on the right. */
+@media (orientation: landscape) and (max-height: 500px) {
+  .np-main {
+    flex-direction: row;
+    align-items: center;
+    gap: 32px;
+  }
+  .np-art-wrap {
+    flex: 0 0 auto;
+    height: 100%;
+    aspect-ratio: 1;
+    padding: 4px 0;
+  }
+  .np-controls {
+    flex: 1;
+    min-width: 0;
+  }
+  .detail-head {
+    flex-direction: row;
+    text-align: left;
+    flex-wrap: wrap;
+  }
+  .detail-cover {
+    width: 140px !important;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .eq i {
+    animation: none;
+    height: 60%;
+  }
+}
+
+/* ── Player (Windows) ────────────────────────────────────────────────────── */
+
+.player-bar {
+  height: 80px;
+  border-top: 1px solid var(--hairline);
+  grid-template-columns: minmax(200px, 1fr) minmax(360px, 620px) minmax(200px, 1fr);
+}
+/* Toasts stand above the bar, clear of volume and queue. */
+body:has(.player-bar) .app-toasts {
+  bottom: calc(80px + 16px);
+}
+.player-song:not(:disabled):hover {
+  background: var(--fill);
+}
+.player-bar[data-idle] .player-song .cover {
+  opacity: 0.6;
+}
+
+/* Round icon buttons of the player: quiet until hovered, violet when on. */
+.icon-btn {
+  color: var(--fg-secondary);
+  transition:
+    background-color 140ms cubic-bezier(0.2, 0, 0, 1),
+    color 140ms cubic-bezier(0.2, 0, 0, 1);
+}
+.icon-btn:hover:not(:disabled) {
+  background: var(--fill);
+  color: var(--fg);
+}
+.icon-btn[aria-pressed="true"] {
+  color: var(--tint-text);
+}
+.icon-btn:disabled {
+  opacity: 0.35;
+}
+.play-btn {
+  background: var(--fg);
+  color: var(--bg);
+  transition:
+    transform 120ms cubic-bezier(0.2, 0, 0, 1),
+    background-color 140ms cubic-bezier(0.2, 0, 0, 1);
+}
+.play-btn:hover:not(:disabled) {
+  transform: scale(1.05);
+}
+.play-btn:active:not(:disabled) {
+  transform: scale(0.96);
+}
+.play-btn:disabled {
+  background: var(--fill);
+  color: var(--fg-tertiary);
+}
+.desktop-np .play-btn {
+  background: #fff;
+  color: #17151f;
+}
+
+/* Seek and volume: a thin rail that thickens under the pointer, filled in
+   violet up to the thumb. The thumb shows on hover, focus and drag. */
+.track {
+  position: relative;
+  height: 16px;
+  display: flex;
+  align-items: center;
+  touch-action: none;
+  --at: 0%;
+}
+.track:focus-visible {
+  outline: none;
+}
+.track-rail {
+  position: relative;
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--fill-hover);
+  overflow: hidden;
+  transition: height 120ms cubic-bezier(0.2, 0, 0, 1);
+}
+.track-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: var(--at);
+  background: var(--fg-secondary);
+  border-radius: inherit;
+}
+.track:hover .track-fill,
+.track:focus-visible .track-fill,
+.track[data-dragging] .track-fill {
+  background: var(--tint);
+}
+.track-thumb {
+  position: absolute;
+  left: var(--at);
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  opacity: 0;
+  transform: scale(0.6);
+  transition:
+    opacity 120ms,
+    transform 160ms cubic-bezier(0.2, 0, 0, 1);
+  pointer-events: none;
+}
+.track:hover .track-rail,
+.track[data-dragging] .track-rail {
+  height: 5px;
+}
+.track:hover .track-thumb,
+.track:focus-visible .track-thumb,
+.track[data-dragging] .track-thumb {
+  opacity: 1;
+  transform: scale(1);
+}
+.track:focus-visible .track-thumb {
+  box-shadow:
+    0 0 0 3px var(--tint-quiet),
+    0 1px 3px rgba(0, 0, 0, 0.35);
+}
+.track[aria-disabled] {
+  pointer-events: none;
+}
+.track[aria-disabled] .track-thumb {
+  display: none;
+}
+
+/* The cover's own colours, blown up and blurred, light the room. */
+.now-playing-glow {
+  position: absolute;
+  inset: -20%;
+  width: 140%;
+  height: 140%;
+  object-fit: cover;
+  filter: blur(90px) saturate(150%);
+  opacity: 0.45;
+  pointer-events: none;
+}
+.now-playing-art {
+  width: min(360px, 44vh);
+  height: min(360px, 44vh);
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.45);
+}
+.np-big-title {
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.022em;
+}
+.desktop-np .track-rail {
+  background: rgba(255, 255, 255, 0.2);
+}
+.desktop-np .track-fill {
+  background: #fff;
+}
+
+/* Popovers that rise from the bar (the queue). */
+.popover {
+  background: var(--raised);
+  box-shadow: var(--shadow-lg);
+}
+
+/* ── Song panel (Windows) ─────────────────────────────────────────────── */
+.song-panel {
+  width: 300px;
+  border-left: 1px solid var(--hairline);
+}
+.song-panel-art {
+  box-shadow: var(--shadow-md);
+}
+.song-panel-title {
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.016em;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+/* A name you can follow: plain text until hovered. */
+.text-link {
+  color: var(--fg-secondary);
+  text-align: left;
+  border-radius: 4px;
+}
+.text-link:hover {
+  color: var(--fg);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* A new screen is simply there: a short fade from mostly visible, no travel. */
+@keyframes screen-in {
+  from {
+    opacity: 0.4;
+  }
+}
+.screen-in {
+  animation: screen-in 160ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+@media (max-width: 1100px) {
+  .player-bar {
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 1.6fr) auto;
+    gap: 16px;
+  }
+  /* Narrow windows keep the mute button; the wheel over it still works. */
+  .player-volume .track {
+    display: none;
+  }
+}
+@media (max-width: 1150px) {
+  .song-panel {
+    width: 264px;
+  }
+}
+
+/* ── Library (Windows) ───────────────────────────────────────────────────── */
+
+.song-collection:focus-visible {
+  outline: none;
+}
+/* Grids fill the width: as many columns as fit at about 170 px each. */
+.song-collection.grid,
+.group-collection.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(164px, 1fr));
+  gap: 20px 16px;
+}
+.song-item.grid,
+.group-item.grid {
+  min-width: 0;
+  user-select: none;
+}
+.song-item.list {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1.6fr) minmax(0, 1fr) minmax(0, 1fr) 64px;
+  align-items: center;
+  gap: 12px;
+  height: 44px;
+  padding: 0 10px;
+  border-radius: var(--r-md);
+  user-select: none;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 44px;
+}
+.song-item.list.head {
+  height: 28px;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--bg);
+}
+.group-collection.list {
+  display: grid;
+}
+.group-item.list {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 52px;
+  padding: 0 10px;
+  border-radius: var(--r-md);
+}
+/* Rows highlight as a whole; tiles only through their picture, so a click
+   never grows a coloured box around a cover. */
+.song-item.list:not(.head):hover,
+.group-item.list:hover {
+  background: var(--fill);
+}
+.song-item.list[aria-selected="true"],
+.song-item.list[aria-selected="true"]:hover {
+  background: var(--tint-quiet);
+}
+.song-item.grid .cover,
+.group-item.grid .cover {
+  box-shadow: 0 0 0 0 transparent;
+  transition:
+    box-shadow 140ms cubic-bezier(0.2, 0, 0, 1),
+    filter 160ms cubic-bezier(0.2, 0, 0, 1);
+}
+.song-item.grid[aria-selected="true"] .cover {
+  box-shadow:
+    0 0 0 2px var(--bg),
+    0 0 0 4px var(--tint);
+}
+/* The keyboard's place, shown only when the list has keyboard focus. */
+.song-collection:focus-visible .song-item.list[aria-selected="true"] {
+  box-shadow: inset 0 0 0 1.5px var(--tint);
+}
+.page-hero-art {
+  box-shadow: var(--shadow-md);
+}
+.page-hero-title {
+  font-size: 32px;
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.025em;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.segmented {
+  background: var(--fill);
+}
+.segmented button {
+  color: var(--fg-secondary);
+}
+.segmented button[aria-pressed="true"] {
+  background: var(--raised);
+  color: var(--fg);
+  box-shadow: var(--shadow-sm);
+}
+
+.context-menu {
+  background: var(--raised);
+  box-shadow: var(--shadow-lg);
+}
+/* The same hover as the dropdown list: a soft violet row, text unchanged. */
+.menu-item:hover,
+.menu-item:focus-visible {
+  background: var(--tint-quiet);
+  outline: none;
+}
+
+@media (max-width: 1100px) {
+  .song-item.list {
+    grid-template-columns: 32px minmax(0, 1.6fr) minmax(0, 1fr) 64px;
+  }
+  .song-item.list > :nth-child(4) {
+    display: none;
+  }
+}
+.desktop-np .bidi {
+  text-align: center;
+}
+
+/* Violet as text: a step lighter than the accent so it reads at 4.5:1. */
+:root {
+  --tint-text: #6a3df0;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --tint-text: #a78bfa;
+  }
+}
+:root[data-theme="dark"] {
+  --tint-text: #a78bfa;
+}
+
+/* Narrow windows: smaller tiles, so a column of giant covers never happens. */
+@media (max-width: 1150px) {
+  .song-collection.grid,
+  .group-collection.grid {
+    grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+    gap: 16px 12px;
+  }
+}
+
+/* ── Dropdown (components/extra.tsx Select) ──────────────────────────────
+   One look for every choice list: the trigger is a field (forms) or a quiet
+   fill (toolbars); the list is the app's raised material, the hovered row a
+   soft violet, the chosen row marked with a check rather than a colour block. */
+.dropdown {
+  color: var(--fg);
+  transition:
+    background-color 140ms cubic-bezier(0.2, 0, 0, 1),
+    box-shadow 140ms cubic-bezier(0.2, 0, 0, 1);
+}
+.dropdown-field {
+  background: var(--sunken);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.dropdown-field:hover {
+  box-shadow: inset 0 0 0 1px var(--hairline-strong);
+}
+.dropdown-quiet {
+  background: var(--fill);
+}
+.dropdown-quiet:hover {
+  background: var(--fill-hover);
+}
+.dropdown[aria-expanded="true"] {
+  box-shadow:
+    inset 0 0 0 1px var(--tint),
+    0 0 0 3px var(--tint-quiet);
+}
+.dropdown:focus-visible {
+  outline: none;
+  box-shadow:
+    inset 0 0 0 1px var(--tint),
+    0 0 0 3px var(--tint-quiet);
+}
+.dropdown-chevron {
+  color: var(--fg-secondary);
+  transition: transform 180ms cubic-bezier(0.2, 0, 0, 1);
+}
+.dropdown[aria-expanded="true"] .dropdown-chevron {
+  transform: rotate(180deg);
+}
+.dropdown-menu {
+  background: var(--raised);
+  box-shadow: var(--shadow-lg);
+}
+.dropdown-option {
+  color: var(--fg);
+}
+.dropdown-option[data-active] {
+  background: var(--tint-quiet);
+}
+.dropdown-check {
+  color: var(--tint-text);
+  visibility: hidden;
+}
+.dropdown-option[aria-selected="true"] {
+  font-weight: 600;
+}
+.dropdown-option[aria-selected="true"] .dropdown-check {
+  visibility: visible;
+}
+@media (max-width: 640px) {
+  .dropdown,
+  .dropdown-option {
+    min-height: 44px;
+  }
+}
+
+/* Home shelves on a window: edge to edge at the page's own 24 px. */
+@media (min-width: 641px) {
+  .tile-row {
+    margin: 0 -24px;
+    padding: 0 24px 4px;
+    scroll-padding: 0 24px;
+    grid-auto-columns: 148px;
+    gap: 16px;
+  }
+}
+.tile .cover,
+.song-item.grid .cover,
+.group-item.grid .cover {
+  transition: filter 160ms cubic-bezier(0.2, 0, 0, 1);
+}
+@media (hover: hover) {
+  .tile:hover .cover,
+  .song-item.grid:hover .cover,
+  .group-item.grid:hover .cover {
+    filter: brightness(1.08);
+  }
+  .quick:hover {
+    background: var(--fill-hover);
+  }
+}
+.song-collection.no-album .song-item.list {
+  grid-template-columns: 32px minmax(0, 1.6fr) minmax(0, 1fr) 64px;
+}
+.song-collection.no-album .song-item.list > :nth-child(4) {
+  display: none;
+}
+
+/* Phone now-playing seek: no hover on a phone, so the thumb always shows,
+   the fill is violet, and the touch area is tall enough to grab. */
+.now-playing .track {
+  height: 44px;
+}
+.now-playing .track-rail {
+  background: rgba(255, 255, 255, 0.22);
+}
+.now-playing .track-fill {
+  background: var(--tint);
+}
+.now-playing .track-thumb {
+  opacity: 1;
+  transform: scale(1);
+  width: 14px;
+  height: 14px;
+  margin: -7px 0 0 -7px;
+}
+
+/* Phone keyboard open (lib/keyboard.ts): the bottom bar and mini player make
+   way, so the field being typed in and its button stay in view. */
+.kb-open .app-nav,
+.kb-open .mini-player {
+  display: none;
 }

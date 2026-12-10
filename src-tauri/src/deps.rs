@@ -30,10 +30,55 @@ use crate::runner::{quiet_command, run_streaming};
 use crate::settings::{self, Settings};
 use crate::tools::output_within;
 
-const UV_ZIP: &str =
+#[cfg(not(target_os = "macos"))]
+const UV_ARCHIVE: &str =
     "https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-pc-windows-msvc.zip";
+// A universal app runs the slice built for the Mac's own chip.
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+const UV_ARCHIVE: &str =
+    "https://github.com/astral-sh/uv/releases/latest/download/uv-aarch64-apple-darwin.tar.gz";
+#[cfg(all(target_os = "macos", not(target_arch = "aarch64")))]
+const UV_ARCHIVE: &str =
+    "https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-apple-darwin.tar.gz";
+#[cfg(not(target_os = "macos"))]
 const FFMPEG_ZIP: &str = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip";
+#[cfg(not(target_os = "macos"))]
 const FFMPEG_VERSION_URL: &str = "https://www.gyan.dev/ffmpeg/builds/release-version";
+/// gyan.dev builds for Windows only. On a Mac, ffmpeg and ffprobe come from
+/// martin-riedl.de's release builds, each zip with a published SHA-256 (same
+/// server caveat as gyan.dev).
+#[cfg(target_os = "macos")]
+const FFMPEG_MAC_SITE: &str = "https://ffmpeg.martin-riedl.de";
+#[cfg(target_os = "macos")]
+const FFMPEG_MAC_ARCH: &str = if cfg!(target_arch = "aarch64") {
+    "arm64"
+} else {
+    "amd64"
+};
+/// Deno, which yt-dlp needs to read YouTube's player (without it YouTube
+/// downloads fail). The zip for this system, checked against Deno's own
+/// published `.sha256sum`.
+const DENO_LATEST_URL: &str = "https://dl.deno.land/release-latest.txt";
+const DENO_TARGET: &str = if cfg!(windows) {
+    "x86_64-pc-windows-msvc"
+} else if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
+    "aarch64-apple-darwin"
+} else if cfg!(target_os = "macos") {
+    "x86_64-apple-darwin"
+} else if cfg!(target_arch = "aarch64") {
+    "aarch64-unknown-linux-gnu"
+} else {
+    "x86_64-unknown-linux-gnu"
+};
+/// `.exe` on Windows, nothing on macOS and Android.
+pub const EXE: &str = std::env::consts::EXE_SUFFIX;
+/// Where a venv keeps its programs.
+const VENV_BIN: &str = if cfg!(windows) { "Scripts" } else { "bin" };
+
+/// A program's file name on this system: `ffmpeg.exe` or `ffmpeg`.
+pub fn exe(name: &str) -> String {
+    format!("{name}{EXE}")
+}
 const PYTHON_VERSION: &str = "3.12";
 /// How often the automatic check may run.
 /// How `activate` starts its error when the new copy fails its check.
@@ -42,10 +87,15 @@ pub const CHECK_EVERY: Duration = Duration::from_secs(24 * 60 * 60);
 
 // ── Where things live ───────────────────────────────────────────────────────
 
-/// `deps\` next to the exe, or `SPOUT_DEPS_DIR` when set (tests).
+/// `deps\` next to the exe, or `SPOUT_DEPS_DIR` when set (tests). On a Mac
+/// `deps/` sits with the settings in `~/Library/Application Support/Spout`:
+/// writing into the app bundle would break its signature.
 pub fn root() -> PathBuf {
     if let Some(dir) = std::env::var_os("SPOUT_DEPS_DIR") {
         return PathBuf::from(dir);
+    }
+    if cfg!(target_os = "macos") {
+        return settings::data_dir().join("deps");
     }
     std::env::current_exe()
         .ok()
@@ -76,6 +126,12 @@ pub struct DepsState {
     /// The version of Spout's own spotDL build that was last built into a
     /// venv (even one that was rolled back), so it is not built twice.
     pub spotdl_wheel_tried: Option<String>,
+    /// Folder name of the live Deno, e.g. `deno-2.9.9-20261209-101500`.
+    pub deno: Option<String>,
+    pub deno_version: Option<String>,
+    /// The newest Deno already tried, so a release that fails its check is
+    /// not downloaded again every day.
+    pub deno_seen: Option<String>,
     /// Local time of the last completed update check.
     pub last_check: Option<String>,
     pub last_error: Option<String>,
@@ -93,26 +149,34 @@ fn change_state(root: &Path, f: impl FnOnce(&mut DepsState)) -> Result<DepsState
 }
 
 pub fn uv_exe(root: &Path) -> PathBuf {
-    root.join("uv").join("uv.exe")
+    root.join("uv").join(exe("uv"))
 }
 
-fn venv_tool(root: &Path, venv: &str, exe: &str) -> PathBuf {
-    root.join(venv).join("Scripts").join(exe)
+/// A program in a venv, by its bare name (`spotdl`).
+fn venv_tool(root: &Path, venv: &str, tool: &str) -> PathBuf {
+    root.join(venv).join(VENV_BIN).join(exe(tool))
 }
 
 pub fn managed_spotdl(root: &Path, st: &DepsState) -> Option<PathBuf> {
-    st.venv.as_deref().map(|v| venv_tool(root, v, "spotdl.exe"))
+    st.venv.as_deref().map(|v| venv_tool(root, v, "spotdl"))
 }
 
 pub fn managed_ffmpeg(root: &Path, st: &DepsState) -> Option<PathBuf> {
     st.ffmpeg
         .as_deref()
-        .map(|f| root.join(f).join("bin").join("ffmpeg.exe"))
+        .map(|f| root.join(f).join("bin").join(exe("ffmpeg")))
+}
+
+pub fn managed_deno(root: &Path, st: &DepsState) -> Option<PathBuf> {
+    st.deno.as_deref().map(|d| root.join(d).join(exe("deno")))
 }
 
 /// Settings with empty tool paths filled in with Spout's own copies. An empty
 /// path means "use the built-in one"; a typed path always wins.
 pub fn resolve(s: &Settings) -> Settings {
+    if cfg!(target_os = "android") {
+        return crate::android::resolve(s);
+    }
     let root = root();
     let st = load_state(&root);
     let mut r = s.clone();
@@ -131,9 +195,21 @@ pub fn resolve(s: &Settings) -> Settings {
 
 /// True when every built-in tool the settings rely on is installed.
 pub fn ready(s: &Settings) -> bool {
+    if cfg!(target_os = "android") {
+        return crate::android::ready(&root());
+    }
     let r = resolve(s);
     let ok = |p: &str| !p.trim().is_empty() && Path::new(p.trim()).is_file();
     ok(&r.spotdl_path) && ok(&r.ffmpeg_path)
+}
+
+/// Spout's own Deno is not there yet (desktop only). Downloads still run
+/// without it; the tools watch installs it once per launch and with the
+/// daily check.
+pub fn deno_missing() -> bool {
+    let root = root();
+    !cfg!(target_os = "android")
+        && !managed_deno(&root, &load_state(&root)).is_some_and(|p| p.is_file())
 }
 
 // ── Versions ────────────────────────────────────────────────────────────────
@@ -168,10 +244,20 @@ pub fn needs_update(latest: &str, installed: &str, seen: Option<&str>) -> bool {
     is_newer(latest, installed) && seen.is_none_or(|seen| is_newer(latest, seen))
 }
 
+#[cfg_attr(target_os = "macos", allow(dead_code))]
 /// `9.1` from gyan.dev's folder name `ffmpeg-9.1-essentials_build`.
 fn ffmpeg_version_from_folder(name: &str) -> Option<String> {
     let v = name.strip_prefix("ffmpeg-")?.split("-essentials").next()?;
-    (!version_key(v).is_empty()).then(|| v.to_string())
+    plain_version(v).then(|| v.to_string())
+}
+
+/// Digits and dots only (`9.1`, `v2.9.9`): a version from the network that
+/// goes into a URL or a folder name can then hold no `/`, `\` or `..`.
+pub fn plain_version(v: &str) -> bool {
+    let v = v.strip_prefix('v').unwrap_or(v);
+    !version_key(v).is_empty()
+        && !v.contains("..")
+        && v.chars().all(|c| c.is_ascii_digit() || c == '.')
 }
 
 // ── Swap and roll back ──────────────────────────────────────────────────────
@@ -239,7 +325,7 @@ pub fn is_spout_build(version: &str) -> bool {
 /// The previous venv, when it exists and holds a Spout build of spotDL.
 fn rollback_target(root: &Path, st: &DepsState) -> Option<String> {
     st.previous_venv.clone().filter(|p| {
-        venv_tool(root, p, "spotdl.exe").is_file()
+        venv_tool(root, p, "spotdl").is_file()
             && st
                 .previous_spotdl_version
                 .as_deref()
@@ -251,6 +337,9 @@ fn rollback_target(root: &Path, st: &DepsState) -> Option<String> {
 /// tried, so the daily check does not install it again; a newer one will be.
 /// Only to another Spout build: never back to stock spotDL.
 pub fn roll_back(root: &Path) -> Result<(), String> {
+    if cfg!(target_os = "android") {
+        return Err("On Android, spotDL updates come with app updates.".into());
+    }
     let _lock = InstallLock::take(root)?;
     let st = load_state(root);
     let prev = rollback_target(root, &st)
@@ -319,8 +408,8 @@ pub fn recover_state(root: &Path, check: &dyn Fn(&Path) -> Option<String>) {
         let mut working = folders(root, "venv-").into_iter().filter_map(|name| {
             // Only Spout's own spotDL build may be recovered as live or as
             // the roll-back target; a stock spotDL is never picked.
-            let sp = check(&venv_tool(root, &name, "spotdl.exe")).filter(|v| is_spout_build(v))?;
-            let yt = check(&venv_tool(root, &name, "yt-dlp.exe"));
+            let sp = check(&venv_tool(root, &name, "spotdl")).filter(|v| is_spout_build(v))?;
+            let yt = check(&venv_tool(root, &name, "yt-dlp"));
             Some((name, sp, yt))
         });
         if let Some((name, sp, yt)) = working.next() {
@@ -337,10 +426,19 @@ pub fn recover_state(root: &Path, check: &dyn Fn(&Path) -> Option<String>) {
     if st.ffmpeg.is_none() {
         if let Some(name) = folders(root, "ffmpeg-")
             .into_iter()
-            .find(|n| check(&root.join(n).join("bin").join("ffmpeg.exe")).is_some())
+            .find(|n| check(&root.join(n).join("bin").join(exe("ffmpeg"))).is_some())
         {
             new.ffmpeg_version = ffmpeg_version_from_live_folder(&name);
             new.ffmpeg = Some(name);
+        }
+    }
+    if st.deno.is_none() {
+        if let Some((name, v)) = folders(root, "deno-")
+            .into_iter()
+            .find_map(|n| Some((n.clone(), check(&root.join(&n).join(exe("deno")))?)))
+        {
+            new.deno_version = Some(deno_version(&v));
+            new.deno = Some(name);
         }
     }
     if new != st {
@@ -353,7 +451,12 @@ pub fn recover_state(root: &Path, check: &dyn Fn(&Path) -> Option<String>) {
 /// state has no pointer for is left alone: then the state is what is wrong.
 pub fn clean_up(root: &Path) {
     let st = load_state(root);
-    let keep = [st.venv.clone(), st.previous_venv.clone(), st.ffmpeg.clone()];
+    let keep = [
+        st.venv.clone(),
+        st.previous_venv.clone(),
+        st.ffmpeg.clone(),
+        st.deno.clone(),
+    ];
     let Ok(entries) = std::fs::read_dir(root) else {
         return;
     };
@@ -361,6 +464,7 @@ pub fn clean_up(root: &Path) {
         let name = entry.file_name().to_string_lossy().into_owned();
         let ours = (name.starts_with("venv-") && st.venv.is_some())
             || (name.starts_with("ffmpeg-") && st.ffmpeg.is_some())
+            || (name.starts_with("deno-") && st.deno.is_some())
             || name.starts_with(".staging-");
         if ours && !keep.iter().any(|k| k.as_deref() == Some(name.as_str())) {
             let _ = std::fs::remove_dir_all(entry.path());
@@ -390,7 +494,9 @@ fn agent(proxy: Option<&str>, overall: Duration) -> ureq::Agent {
         .timeout_read(Duration::from_secs(60))
         .timeout_write(Duration::from_secs(60))
         .timeout(overall)
-        .user_agent("Spout (spotDL front-end)");
+        .user_agent("Spout (spotDL front-end)")
+        // Every download is https; a redirect must not drop to http.
+        .https_only(true);
     if let Some(p) = proxy.and_then(|p| ureq::Proxy::new(p).ok()) {
         b = b.proxy(p);
     }
@@ -487,28 +593,24 @@ pub fn sha256_file(path: &Path) -> Result<String, String> {
     Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
-/// The published hash: the first word of the `.sha256` file.
-fn expected_sha(s: &Settings, url: &str) -> Result<String, String> {
-    let text = fetch_text(s, &format!("{url}.sha256"))?;
-    let hash = text
-        .split_whitespace()
-        .next()
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    if hash.len() == 64 && hash.chars().all(|c| c.is_ascii_hexdigit()) {
-        Ok(hash)
-    } else {
-        Err(format!("{url}.sha256 did not hold a SHA-256"))
-    }
+/// The first SHA-256 in a checksum file: `<hash>  <name>` (sha256sum) or
+/// PowerShell's `Hash      : <HASH>` (Deno's Windows zip).
+pub fn sha_in(text: &str) -> Option<String> {
+    text.split(|c: char| c.is_whitespace() || c == ':')
+        .find(|w| w.len() == 64 && w.chars().all(|c| c.is_ascii_hexdigit()))
+        .map(str::to_ascii_lowercase)
 }
 
+/// Download `url` and check it against the hash published at `sum_url`.
 fn download_verified(
     s: &Settings,
     url: &str,
+    sum_url: &str,
     dest: &Path,
     progress: &mut dyn FnMut(u64, Option<u64>),
 ) -> Result<(), String> {
-    let want = expected_sha(s, url)?;
+    let want = sha_in(&fetch_text(s, sum_url)?)
+        .ok_or_else(|| format!("{sum_url} did not hold a SHA-256"))?;
     download(s, url, dest, progress)?;
     let got = sha256_file(dest)?;
     if got != want {
@@ -542,8 +644,35 @@ fn unzip(
         }
         let mut f = std::fs::File::create(&out).map_err(|e| e.to_string())?;
         std::io::copy(&mut entry, &mut f).map_err(|e| format!("Could not unpack {name}: {e}"))?;
+        // The Mac zips mark ffmpeg and ffprobe as programs; keep that.
+        // Only programs are picked, so a zip that records no mode still
+        // gives a program.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = entry.unix_mode().map_or(0o755, |m| m & 0o755 | 0o700);
+            let _ = std::fs::set_permissions(&out, std::fs::Permissions::from_mode(mode));
+        }
     }
     Ok(names)
+}
+
+/// Unpack uv's `.tar.gz` (`uv-<target>/uv`, `uvx`) flat into `into` with the
+/// system's own tar.
+#[cfg(target_os = "macos")]
+fn untar(archive: &Path, into: &Path) -> Result<(), String> {
+    std::fs::create_dir_all(into).map_err(|e| e.to_string())?;
+    let ok = Command::new("/usr/bin/tar")
+        .arg("-xzf")
+        .arg(archive)
+        .arg("-C")
+        .arg(into)
+        .arg("--strip-components=1")
+        .arg("--no-same-owner")
+        .status()
+        .is_ok_and(|st| st.success());
+    ok.then_some(())
+        .ok_or_else(|| format!("{} could not be unpacked", archive.display()))
 }
 
 fn stamp() -> String {
@@ -582,6 +711,9 @@ pub fn help_has_needed_flags(help: &str) -> bool {
 /// True unless Spout's own spotDL is installed but does not start (its
 /// folder was moved, so the venv points at a Python that is gone).
 pub fn healthy(s: &Settings) -> bool {
+    if cfg!(target_os = "android") {
+        return true;
+    }
     if !s.spotdl_path.trim().is_empty() {
         return true;
     }
@@ -601,7 +733,7 @@ pub struct Progress {
     pub total: Option<u64>,
 }
 
-type Report<'a> = &'a mut dyn FnMut(Progress);
+pub type Report<'a> = &'a mut dyn FnMut(Progress);
 
 fn say(report: Report, item: &'static str, stage: impl Into<String>) {
     report(Progress {
@@ -627,23 +759,36 @@ fn ensure_uv(root: &Path, s: &Settings, report: Report) -> Result<String, String
         }
         return Ok(v);
     }
-    let zip = root.join(".download").join("uv.zip");
+    let zip = root.join(".download").join("uv.archive");
     say(report, "uv", "Downloading uv");
-    download_verified(s, UV_ZIP, &zip, &mut |done, total| {
-        report(Progress {
-            item: "uv",
-            stage: "Downloading uv".into(),
-            done,
-            total,
-        })
-    })?;
+    download_verified(
+        s,
+        UV_ARCHIVE,
+        &format!("{UV_ARCHIVE}.sha256"),
+        &zip,
+        &mut |done, total| {
+            report(Progress {
+                item: "uv",
+                stage: "Downloading uv".into(),
+                done,
+                total,
+            })
+        },
+    )?;
     let staging = root.join(format!(".staging-uv-{}", stamp()));
-    unzip(&zip, &staging, |name| {
+    #[cfg(not(target_os = "macos"))]
+    let unpacked = unzip(&zip, &staging, |name| {
         (!name.contains('/') && name.to_ascii_lowercase().ends_with(".exe"))
             .then(|| PathBuf::from(name))
-    })?;
+    })
+    .map(|_| ());
+    #[cfg(target_os = "macos")]
+    let unpacked = untar(&zip, &staging);
     let _ = std::fs::remove_file(&zip);
-    let v = tool_version(&staging.join("uv.exe"), "--version", 20).inspect_err(|_| {
+    unpacked.inspect_err(|_| {
+        let _ = std::fs::remove_dir_all(&staging);
+    })?;
+    let v = tool_version(&staging.join(exe("uv")), "--version", 20).inspect_err(|_| {
         let _ = std::fs::remove_dir_all(&staging);
     })?;
     // uv has no version folders: swap the folder itself, putting the old one
@@ -747,6 +892,9 @@ pub fn wants_own_spotdl(st: &DepsState) -> bool {
 /// True when Spout manages spotDL, one is installed, and it should be
 /// replaced by the build Spout ships (after a Spout update).
 pub fn switch_due(s: &Settings) -> bool {
+    if cfg!(target_os = "android") {
+        return false;
+    }
     if !s.spotdl_path.trim().is_empty() {
         return false;
     }
@@ -784,7 +932,7 @@ fn install_venv(
             report,
         )?;
         say(report, "spotdl", "Installing spotDL and yt-dlp");
-        let python = dir.join("Scripts").join("python.exe");
+        let python = dir.join(VENV_BIN).join(exe("python"));
         let wheel = write_wheel(root)?;
         run_uv(
             root,
@@ -812,7 +960,7 @@ fn install_venv(
         &name,
         |d| {
             // The first start of spotDL compiles its modules; give it time.
-            let spotdl = d.join("Scripts").join("spotdl.exe");
+            let spotdl = d.join(VENV_BIN).join(exe("spotdl"));
             let sp = tool_version(&spotdl, "--version", 120)?;
             // Never let a stock spotDL go live in place of Spout's own build.
             if sp != SPOTDL_WHEEL_VERSION {
@@ -820,7 +968,7 @@ fn install_venv(
                     "the new venv has spotDL {sp}, not Spout's own build {SPOTDL_WHEEL_VERSION}"
                 ));
             }
-            let yt = tool_version(&d.join("Scripts").join("yt-dlp.exe"), "--version", 60)?;
+            let yt = tool_version(&d.join(VENV_BIN).join(exe("yt-dlp")), "--version", 60)?;
             let help = tool_output(&spotdl, &["download", "--help"], 60)?;
             if !help_has_needed_flags(&help) {
                 return Err(format!(
@@ -842,36 +990,119 @@ fn install_venv(
     )
 }
 
-/// Download, verify and unpack the newest ffmpeg + ffprobe, check them, and
-/// make them live.
-fn install_ffmpeg(root: &Path, s: &Settings, report: Report) -> Result<(), String> {
-    let zip = root.join(".download").join("ffmpeg.zip");
+/// Download, verify and unpack the newest ffmpeg + ffprobe into a staging
+/// folder (gyan.dev's one zip). Returns the version.
+#[cfg(not(target_os = "macos"))]
+fn fetch_ffmpeg(
+    s: &Settings,
+    staging: &Path,
+    zip: &Path,
+    report: Report,
+) -> Result<String, String> {
     say(report, "ffmpeg", "Downloading ffmpeg");
-    download_verified(s, FFMPEG_ZIP, &zip, &mut |done, total| {
-        report(Progress {
-            item: "ffmpeg",
-            stage: "Downloading ffmpeg".into(),
-            done,
-            total,
-        })
-    })?;
+    download_verified(
+        s,
+        FFMPEG_ZIP,
+        &format!("{FFMPEG_ZIP}.sha256"),
+        zip,
+        &mut |done, total| {
+            report(Progress {
+                item: "ffmpeg",
+                stage: "Downloading ffmpeg".into(),
+                done,
+                total,
+            })
+        },
+    )?;
     say(report, "ffmpeg", "Unpacking ffmpeg");
-    let staging = root.join(format!(".staging-ffmpeg-{}", stamp()));
-    let unpacked = unzip(&zip, &staging, |name| {
+    let names = unzip(zip, staging, |name| {
         let (_, file) = name.rsplit_once("/bin/")?;
         ["ffmpeg.exe", "ffprobe.exe"]
             .contains(&file)
             .then(|| PathBuf::from("bin").join(file))
-    });
-    let _ = std::fs::remove_file(&zip);
-    let names = unpacked.inspect_err(|_| {
-        let _ = std::fs::remove_dir_all(&staging);
     })?;
-    let version = names
+    Ok(names
         .first()
         .and_then(|n| n.split('/').next())
         .and_then(ffmpeg_version_from_folder)
-        .unwrap_or_else(|| "unknown".into());
+        .unwrap_or_else(|| "unknown".into()))
+}
+
+/// The Mac builds: one zip each for ffmpeg and ffprobe.
+#[cfg(target_os = "macos")]
+fn fetch_ffmpeg(
+    s: &Settings,
+    staging: &Path,
+    zip: &Path,
+    report: Report,
+) -> Result<String, String> {
+    let (folder, version) =
+        mac_ffmpeg_release(&fetch_text(s, FFMPEG_MAC_SITE)?, FFMPEG_MAC_ARCH)
+            .ok_or("The ffmpeg download page lists no release build for this Mac")?;
+    for tool in ["ffmpeg", "ffprobe"] {
+        let stage = format!("Downloading {tool}");
+        say(report, "ffmpeg", stage.clone());
+        let url = format!("{FFMPEG_MAC_SITE}{folder}/{tool}.zip");
+        download_verified(
+            s,
+            &url,
+            &format!("{url}.sha256"),
+            zip,
+            &mut |done, total| {
+                report(Progress {
+                    item: "ffmpeg",
+                    stage: stage.clone(),
+                    done,
+                    total,
+                })
+            },
+        )?;
+        unzip(zip, staging, |name| {
+            (name == tool).then(|| PathBuf::from("bin").join(tool))
+        })?;
+    }
+    Ok(version)
+}
+
+/// The newest release build on martin-riedl.de's page for `arch`: its folder
+/// (`/download/macos/arm64/1795207104_9.1`) and version. Snapshot builds
+/// (`…_N-129481-g…`) are skipped.
+pub fn mac_ffmpeg_release(page: &str, arch: &str) -> Option<(String, String)> {
+    let prefix = format!("/download/macos/{arch}/");
+    page.match_indices(&prefix)
+        .filter_map(|(i, _)| {
+            let rest = &page[i + prefix.len()..];
+            let folder = &rest[..rest.find('/')?];
+            let (time, version) = folder.split_once('_')?;
+            let time: u64 = time.parse().ok()?;
+            let release = version.chars().all(|c| c.is_ascii_digit() || c == '.')
+                && !version_key(version).is_empty();
+            release.then(|| (time, format!("{prefix}{folder}"), version.to_string()))
+        })
+        .max_by_key(|(time, ..)| *time)
+        .map(|(_, folder, version)| (folder, version))
+}
+
+/// The newest ffmpeg release's version.
+fn latest_ffmpeg(s: &Settings) -> Result<String, String> {
+    #[cfg(not(target_os = "macos"))]
+    return fetch_text(s, FFMPEG_VERSION_URL).map(|v| v.trim().to_string());
+    #[cfg(target_os = "macos")]
+    mac_ffmpeg_release(&fetch_text(s, FFMPEG_MAC_SITE)?, FFMPEG_MAC_ARCH)
+        .map(|(_, v)| v)
+        .ok_or_else(|| "The ffmpeg download page lists no release build for this Mac".into())
+}
+
+/// Download, verify and unpack the newest ffmpeg + ffprobe, check them, and
+/// make them live.
+fn install_ffmpeg(root: &Path, s: &Settings, report: Report) -> Result<(), String> {
+    let zip = root.join(".download").join("ffmpeg.zip");
+    let staging = root.join(format!(".staging-ffmpeg-{}", stamp()));
+    let fetched = fetch_ffmpeg(s, &staging, &zip, report);
+    let _ = std::fs::remove_file(&zip);
+    let version = fetched.inspect_err(|_| {
+        let _ = std::fs::remove_dir_all(&staging);
+    })?;
     let name = format!("ffmpeg-{version}-{}", stamp());
     std::fs::rename(&staging, root.join(&name)).map_err(|e| {
         let _ = std::fs::remove_dir_all(&staging);
@@ -882,12 +1113,68 @@ fn install_ffmpeg(root: &Path, s: &Settings, report: Report) -> Result<(), Strin
         root,
         &name,
         |d| {
-            tool_version(&d.join("bin").join("ffmpeg.exe"), "-version", 30)?;
-            tool_version(&d.join("bin").join("ffprobe.exe"), "-version", 30).map(|_| ())
+            tool_version(&d.join("bin").join(exe("ffmpeg")), "-version", 30)?;
+            tool_version(&d.join("bin").join(exe("ffprobe")), "-version", 30).map(|_| ())
         },
         |st, ()| {
             st.ffmpeg_version = Some(version.clone());
             st.ffmpeg.replace(name.clone())
+        },
+    )
+}
+
+/// `2.9.9` from `deno 2.9.9 (stable, release, …)` or `v2.9.9`.
+fn deno_version(text: &str) -> String {
+    text.trim()
+        .trim_start_matches("deno ")
+        .trim_start_matches('v')
+        .split_whitespace()
+        .next()
+        .unwrap_or_default()
+        .to_string()
+}
+
+/// Download, verify and unpack Deno `version` (`v2.9.9`), check it, and make
+/// it live.
+fn install_deno(root: &Path, s: &Settings, version: &str, report: Report) -> Result<(), String> {
+    let url = format!("https://dl.deno.land/release/{version}/deno-{DENO_TARGET}.zip");
+    let zip = root.join(".download").join("deno.zip");
+    say(report, "deno", "Downloading Deno");
+    let fetched = download_verified(
+        s,
+        &url,
+        &format!("{url}.sha256sum"),
+        &zip,
+        &mut |done, total| {
+            report(Progress {
+                item: "deno",
+                stage: "Downloading Deno".into(),
+                done,
+                total,
+            })
+        },
+    );
+    let staging = root.join(format!(".staging-deno-{}", stamp()));
+    let name = format!("deno-{}-{}", deno_version(version), stamp());
+    let unpacked = fetched
+        .and_then(|()| {
+            unzip(&zip, &staging, |n| {
+                (n == exe("deno")).then(|| PathBuf::from(n))
+            })
+        })
+        .and_then(|_| std::fs::rename(&staging, root.join(&name)).map_err(|e| e.to_string()));
+    let _ = std::fs::remove_file(&zip);
+    unpacked.inspect_err(|_| {
+        let _ = std::fs::remove_dir_all(&staging);
+    })?;
+    say(report, "deno", "Checking the new Deno");
+    activate(
+        root,
+        &name,
+        |d| tool_version(&d.join(exe("deno")), "--version", 60).map(|v| deno_version(&v)),
+        |st, v| {
+            st.deno_version = Some(v);
+            st.deno.replace(name.clone())
         },
     )
 }
@@ -905,6 +1192,9 @@ fn pypi_version(s: &Settings, package: &str) -> Result<String, String> {
 /// versions and install them. Tools the user pointed at in Settings are left
 /// alone. Errors are collected so one failing source does not stop the rest.
 pub fn ensure(s: &Settings, root: &Path, check: bool, outer: Report) -> Result<(), String> {
+    if cfg!(target_os = "android") {
+        return crate::android::ensure(root, outer);
+    }
     std::fs::create_dir_all(root)
         .map_err(|e| format!("Could not create {}: {e}", root.display()))?;
     // One installer at a time: a second Spout (or --bootstrap) would delete
@@ -989,8 +1279,8 @@ pub fn ensure(s: &Settings, root: &Path, check: bool, outer: Report) -> Result<(
             let mut update = false;
             if installed && check {
                 say(report, "ffmpeg", "Looking for a newer ffmpeg");
-                let latest = fetch_text(s, FFMPEG_VERSION_URL)?;
-                update = is_newer(latest.trim(), st.ffmpeg_version.as_deref().unwrap_or("0"));
+                let latest = latest_ffmpeg(s)?;
+                update = is_newer(&latest, st.ffmpeg_version.as_deref().unwrap_or("0"));
             }
             if !installed || update {
                 install_ffmpeg(root, s, report)?;
@@ -1004,6 +1294,32 @@ pub fn ensure(s: &Settings, root: &Path, check: bool, outer: Report) -> Result<(
         }
         say(report, "ffmpeg", "");
     }
+
+    // Deno for yt-dlp, whatever spotDL is in use.
+    let step = (|| -> Result<(), String> {
+        let st = load_state(root);
+        let installed = managed_deno(root, &st).is_some_and(|p| p.is_file());
+        if installed && !check {
+            return Ok(());
+        }
+        say(report, "deno", "Looking for the newest Deno");
+        let latest = fetch_text(s, DENO_LATEST_URL)?.trim().to_string();
+        if !latest.starts_with('v') || !plain_version(&latest) {
+            return Err(format!("{DENO_LATEST_URL} gave no version"));
+        }
+        let installed_v = st.deno_version.as_deref().unwrap_or("0");
+        if !installed || needs_update(&latest, installed_v, st.deno_seen.as_deref()) {
+            let result = install_deno(root, s, &latest, report);
+            change_state(root, |st| raise(&mut st.deno_seen, Some(latest.clone())))?;
+            result?;
+        }
+        Ok(())
+    })();
+    if let Err(e) = step {
+        say(report, "deno", format!("Failed: {e}"));
+        errors.push(format!("Deno: {e}"));
+    }
+    say(report, "deno", "");
 
     let error = (!errors.is_empty()).then(|| errors.join("\n"));
     change_state(root, |st| {
@@ -1063,6 +1379,9 @@ impl Drop for InstallLock {
 
 /// True when the last check is older than a day (or never happened).
 pub fn check_due(st: &DepsState) -> bool {
+    if cfg!(target_os = "android") {
+        return false;
+    }
     let Some(last) = st.last_check.as_deref() else {
         return true;
     };
@@ -1100,16 +1419,17 @@ pub struct Status {
 }
 
 pub fn status(s: &Settings) -> Status {
+    if cfg!(target_os = "android") {
+        return crate::android::status(s);
+    }
     let root = root();
     let st = load_state(&root);
     let r = resolve(s);
     let spotdl_custom = !s.spotdl_path.trim().is_empty();
     let ffmpeg_custom = !s.ffmpeg_path.trim().is_empty();
     let exists = |p: &str| !p.is_empty() && Path::new(p).is_file();
-    let ytdlp = st
-        .venv
-        .as_deref()
-        .map(|v| venv_tool(&root, v, "yt-dlp.exe"));
+    let ytdlp = st.venv.as_deref().map(|v| venv_tool(&root, v, "yt-dlp"));
+    let deno = managed_deno(&root, &st);
     let items = vec![
         Item {
             id: "uv",
@@ -1157,9 +1477,21 @@ pub fn status(s: &Settings) -> Status {
             custom: ffmpeg_custom,
             path: r.ffmpeg_path.clone(),
         },
+        Item {
+            id: "deno",
+            name: "Deno",
+            version: st.deno_version.clone(),
+            installed: deno.as_ref().is_some_and(|p| p.is_file()),
+            custom: false,
+            path: deno
+                .as_ref()
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+        },
     ];
     Status {
         folder: root.to_string_lossy().into_owned(),
+        // A missing Deno shows on its own row; downloads still start.
         ready: exists(&r.spotdl_path) && exists(&r.ffmpeg_path),
         items,
         rollback_to: rollback_target(&root, &st)
@@ -1183,6 +1515,53 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("temp dir");
         dir
+    }
+
+    #[test]
+    fn checksums_are_read_in_both_published_formats() {
+        let h = "09A92F".to_string() + &"0".repeat(58);
+        let want = Some(h.to_ascii_lowercase());
+        assert_eq!(
+            sha_in(&format!("{h}  deno-aarch64-apple-darwin.zip\n")),
+            want
+        );
+        let ps =
+            format!("\r\nAlgorithm : SHA256\r\nHash      : {h}\r\nPath      : C:\\a\\deno.zip\r\n");
+        assert_eq!(sha_in(&ps), want);
+        assert_eq!(sha_in("Hash : 1234"), None);
+    }
+
+    #[test]
+    fn only_plain_versions_reach_urls_and_folders() {
+        assert!(plain_version("v2.9.9") && plain_version("9.1"));
+        for bad in ["v2.9.9/../x", "v1..2", "v2.9-rc", r"9.1\x", "", "v"] {
+            assert!(!plain_version(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn deno_versions_are_read() {
+        assert_eq!(deno_version("v2.9.9\n"), "2.9.9");
+        assert_eq!(deno_version("deno 2.9.9 (stable, release)\nv8 14"), "2.9.9");
+    }
+
+    #[test]
+    fn a_found_deno_folder_is_taken_back() {
+        let root = temp_root("deno-recover");
+        let dir = root.join("deno-2.9.9-20261209-101500");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(exe("deno")), b"").unwrap();
+        recover_state(&root, &|_| None);
+        assert_eq!(
+            load_state(&root).deno,
+            None,
+            "a Deno that does not run is not taken"
+        );
+        recover_state(&root, &|_| Some("deno 2.9.9 (stable, release)".into()));
+        let st = load_state(&root);
+        assert_eq!(st.deno.as_deref(), Some("deno-2.9.9-20261209-101500"));
+        assert_eq!(st.deno_version.as_deref(), Some("2.9.9"));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -1218,7 +1597,7 @@ mod tests {
 
     fn fake_install(root: &Path, name: &str) {
         std::fs::create_dir_all(root.join(name).join("bin")).expect("mkdir");
-        std::fs::write(root.join(name).join("bin").join("ffmpeg.exe"), b"x").expect("write");
+        std::fs::write(root.join(name).join("bin").join(exe("ffmpeg")), b"x").expect("write");
     }
 
     #[test]
@@ -1251,6 +1630,24 @@ mod tests {
     }
 
     #[test]
+    fn the_newest_mac_ffmpeg_release_is_found() {
+        let page = r#"<a href="/download/macos/arm64/1796396154_N-129481-gfd77d02270/ffmpeg.zip">
+            <a href="/download/macos/arm64/1795207104_9.1/ffmpeg.zip">
+            <a href="/download/macos/arm64/1780000000_8.0.1/ffmpeg.zip">
+            <a href="/download/macos/amd64/1795212433_9.1/ffprobe.zip">
+            <a href="/download/linux/arm64/1795204341_9.2/ffmpeg.zip">"#;
+        assert_eq!(
+            mac_ffmpeg_release(page, "arm64"),
+            Some(("/download/macos/arm64/1795207104_9.1".into(), "9.1".into()))
+        );
+        assert_eq!(
+            mac_ffmpeg_release(page, "amd64"),
+            Some(("/download/macos/amd64/1795212433_9.1".into(), "9.1".into()))
+        );
+        assert_eq!(mac_ffmpeg_release("<html></html>", "arm64"), None);
+    }
+
+    #[test]
     fn a_failing_copy_is_thrown_away_and_the_old_one_stays() {
         let root = temp_root("swap-fail");
         fake_install(&root, "ffmpeg-8.0-old");
@@ -1280,7 +1677,7 @@ mod tests {
         assert!(root
             .join("ffmpeg-8.0-old")
             .join("bin")
-            .join("ffmpeg.exe")
+            .join(exe("ffmpeg"))
             .is_file());
         assert!(!root.join("ffmpeg-9.1-broken").exists());
         let _ = std::fs::remove_dir_all(&root);
@@ -1423,9 +1820,9 @@ mod tests {
     }
 
     fn fake_venv(root: &Path, name: &str) {
-        std::fs::create_dir_all(root.join(name).join("Scripts")).expect("mkdir");
-        for exe in ["spotdl.exe", "yt-dlp.exe"] {
-            std::fs::write(root.join(name).join("Scripts").join(exe), b"x").expect("write");
+        std::fs::create_dir_all(root.join(name).join(VENV_BIN)).expect("mkdir");
+        for tool in ["spotdl", "yt-dlp"] {
+            std::fs::write(root.join(name).join(VENV_BIN).join(exe(tool)), b"x").expect("write");
         }
     }
 

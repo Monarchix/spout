@@ -4,6 +4,7 @@ import { api, errorMessage, type ParsedLinks, type Settings } from "../api";
 import { Button, Card, Field, Page, Pill } from "../components/ui";
 import { Divider, Toggle } from "../components/extra";
 import { midTruncate, plural } from "../lib/format";
+import { isAndroid, MOD } from "../lib/platform";
 
 /**
  * What the box was holding when you last left this screen. Module-level, so
@@ -83,7 +84,7 @@ export function Add({
       const clip = await api.readClipboard();
       setText((t) => (t.trim() ? `${t.trimEnd()}\n${clip}` : clip));
     } catch {
-      setFieldError("The clipboard could not be read. Paste with Ctrl+V instead.");
+      setFieldError(`The clipboard could not be read. Paste with ${MOD}V instead.`);
     }
   };
 
@@ -101,6 +102,7 @@ export function Add({
 
   return (
     <Page
+      width={760}
       title="Add links"
       meta="Songs, albums, playlists or artists from open.spotify.com"
       actions={
@@ -115,7 +117,11 @@ export function Add({
         <Card>
           <Field
             label="Spotify links"
-            hint="One per line, or separated by spaces. Enter adds them; Shift+Enter starts a new line."
+            hint={
+              isAndroid
+                ? "Or share a link to Spout from the Spotify app. One per line, or separated by spaces."
+                : "One per line, or separated by spaces. Enter adds them; Shift+Enter starts a new line."
+            }
             error={fieldError ?? undefined}
           >
             <textarea
@@ -126,14 +132,14 @@ export function Add({
                 setNotice(null);
               }}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
+                if (e.key === "Enter" && !e.shiftKey && !isAndroid) {
                   e.preventDefault();
                   void add();
                 }
               }}
               rows={7}
               spellCheck={false}
-              autoFocus
+              autoFocus={!isAndroid}
               placeholder="https://open.spotify.com/album/…"
               className="field w-full px-3 py-2.5 rounded-[var(--r-md)] mono resize-y block"
               style={{ minHeight: 120, lineHeight: 1.6 }}
@@ -153,9 +159,12 @@ export function Add({
               {parsed.invalid.length > 0 && <Pill tone="red">{parsed.invalid.length} not a Spotify link</Pill>}
               {notice && <span className="t-caption">{notice}</span>}
             </div>
-            <Button onClick={paste} title="Add what is on the clipboard to the box">
-              Paste
-            </Button>
+            {/* On a phone, a long press in the box pastes. */}
+            {!isAndroid && (
+              <Button onClick={paste} title="Add what is on the clipboard to the box">
+                Paste
+              </Button>
+            )}
             <Button variant="primary" onClick={add} loading={adding}>
               Add to queue
             </Button>
@@ -175,13 +184,17 @@ export function Add({
 
         <Card>
           <div className="grid gap-3.5">
-            <Toggle
-              label="Watch the clipboard"
-              hint="Spotify links you copy in any app are added by themselves, once each. A copy with anything else in it is ignored."
-              checked={settings.clipboard_watch}
-              onChange={setWatch}
-            />
-            <Divider />
+            {!isAndroid && (
+              <>
+                <Toggle
+                  label="Watch the clipboard"
+                  hint="Spotify links you copy in any app are added by themselves, once each. A copy with anything else in it is ignored."
+                  checked={settings.clipboard_watch}
+                  onChange={setWatch}
+                />
+                <Divider />
+              </>
+            )}
             <div className="flex items-center gap-3">
               <div className="min-w-0 flex-1">
                 <div className="t-body" style={{ fontWeight: 500 }}>
@@ -191,13 +204,15 @@ export function Add({
                   Saved to <span className="mono selectable">{midTruncate(settings.output_dir, 64)}</span>
                 </div>
               </div>
-              <Button
-                variant="plain"
-                size="sm"
-                onClick={() => api.openOutputFolder().catch((e) => onError(errorMessage(e)))}
-              >
-                Open folder
-              </Button>
+              {!isAndroid && (
+                <Button
+                  variant="plain"
+                  size="sm"
+                  onClick={() => api.openOutputFolder().catch((e) => onError(errorMessage(e)))}
+                >
+                  Open folder
+                </Button>
+              )}
               <Button size="sm" onClick={onOpenSettings}>
                 Change
               </Button>

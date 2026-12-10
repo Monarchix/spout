@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Spout's note (assets/logo.svg) in white, for the status bar. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="32" android:viewportHeight="32">
+  <group android:translateX="16" android:translateY="16" android:scaleX="1.36" android:scaleY="1.36">
+    <group android:translateX="-16.9" android:translateY="-15.05">
+      <group android:rotation="-22" android:pivotX="13.727" android:pivotY="20.6">
+        <path android:fillColor="#FFFFFFFF"
+            android:pathData="M9.227,20.6a4.5,3.5 0,1 0,9 0a4.5,3.5 0,1 0,-9 0z"/>
+      </group>
+      <path android:fillColor="#FFFFFFFF"
+          android:pathData="M15.4,19.964V7.3c0,-0.8 0.6,-1.4 1.4,-1.4 0.7,0 1.2,0.5 1.3,1.2 0.5,3.3 6.4,3.3 6.4,8.4 0,0.6 -0.5,1.1 -1.1,1.1 -0.5,0 -0.9,-0.3 -1.1,-0.8 -0.6,-1.7 -2.1,-2.6 -4.2,-3V19.964z"/>
+    </group>
+  </group>
+</vector>

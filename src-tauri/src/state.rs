@@ -156,7 +156,8 @@ impl Shared {
         let line = LogLine {
             seq: self.log_seq.fetch_add(1, Ordering::Relaxed),
             job_id,
-            text,
+            // No proxy password on screen or in a copied log.
+            text: crate::runner::mask_passwords(&text),
             level,
         };
         {
@@ -301,6 +302,10 @@ impl Shared {
             } else if !deps::healthy(&lock(&shared.settings)) {
                 // Installed but does not start (the folder was moved): rebuild.
                 let _ = shared.run_deps(&app, false, false);
+            } else if deps::deno_missing() {
+                // Once per launch, then with the daily check: a network that
+                // blocks Deno's server must not cost a try every round.
+                let _ = shared.run_deps(&app, false, false);
             }
             loop {
                 let s = lock(&shared.settings).clone();
@@ -315,6 +320,13 @@ impl Shared {
         });
     }
 
+    /// Android: keep the progress notification (and the foreground service
+    /// that keeps downloads going with the screen off) up to date.
+    fn show_progress(&self) {
+        #[cfg(target_os = "android")]
+        crate::android::set_status(self, crate::android::status_line(self).as_deref());
+    }
+
     pub fn start_worker(self: &Arc<Self>, app: AppHandle) {
         let (tx, rx) = mpsc::channel::<()>();
         *lock(&self.wake) = Some(tx);
@@ -324,6 +336,8 @@ impl Shared {
                 while let Some((id, link)) = shared.next_waiting() {
                     shared.run_job(&app, id, &link);
                 }
+                #[cfg(target_os = "android")]
+                crate::android::set_status(&shared, None);
             }
         });
     }
@@ -365,13 +379,13 @@ impl Shared {
                 .unwrap_or(&file)
                 .display()
                 .to_string();
-            match trash::delete(&file) {
+            match crate::platform::trash(&file) {
                 Ok(()) => {
                     removed += 1;
                     self.push_log(
                         app,
                         Some(id),
-                        format!("Moved unfinished {shown} to the Recycle Bin"),
+                        format!("Moved unfinished {shown} to the {}", crate::platform::TRASH),
                         "info",
                     );
                 }
@@ -391,12 +405,8 @@ impl Shared {
         let settings = deps::resolve(&lock(&self.settings));
         self.with_job(id, |j| j.status = JobStatus::Processing);
         let _ = app.emit("queue-changed", ());
-        self.push_log(
-            app,
-            Some(id),
-            format!("> spotdl {}", runner::build_args(&settings, link).join(" ")),
-            "cmd",
-        );
+        self.show_progress();
+        self.push_log(app, Some(id), runner::shown_command(&settings, link), "cmd");
 
         // What was in the output folder before, so a cancel can tell the files
         // this run left half written from songs that were already there.
@@ -436,6 +446,7 @@ impl Shared {
             self.with_job(id, |j| changed = j.apply(&event));
             if changed {
                 let _ = app.emit("queue-changed", ());
+                self.show_progress();
             }
         };
 
@@ -526,9 +537,10 @@ impl Shared {
             );
             if done.removed > 0 {
                 summary.push_str(&format!(
-                    ". {} unfinished file{} moved to the Recycle Bin",
+                    ". {} unfinished file{} moved to the {}",
                     done.removed,
-                    if done.removed == 1 { "" } else { "s" }
+                    if done.removed == 1 { "" } else { "s" },
+                    crate::platform::TRASH
                 ));
             }
             self.push_log(

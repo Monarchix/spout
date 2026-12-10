@@ -40,9 +40,10 @@ pub fn default_settings() -> Settings {
 }
 
 #[tauri::command]
-pub fn save_settings(ctx: Ctx<'_>, settings: Settings) -> Result<Settings, String> {
+pub fn save_settings(app: AppHandle, ctx: Ctx<'_>, settings: Settings) -> Result<Settings, String> {
     settings.validate()?;
     settings::save(&ctx.data_dir, &settings)?;
+    allow_playback(&app, &settings.output_dir);
     *lock(&ctx.settings) = settings.clone();
     Ok(settings)
 }
@@ -151,6 +152,16 @@ struct DurationEvent {
     duration: Option<f64>,
 }
 
+/// The player reads songs over the asset protocol; only the output folder.
+/// shortcut: a folder used before stays readable until restart; fine, it held the user's own songs.
+pub fn allow_playback(app: &AppHandle, output_dir: &str) {
+    use tauri::Manager;
+    let dir = output_dir.trim();
+    if !dir.is_empty() {
+        let _ = app.asset_protocol_scope().allow_directory(dir, true);
+    }
+}
+
 fn output_root(shared: &Shared) -> PathBuf {
     PathBuf::from(lock(&shared.settings).output_dir.trim())
 }
@@ -240,6 +251,12 @@ pub fn play_file(app: AppHandle, ctx: Ctx<'_>, path: String) -> Result<(), Strin
 #[tauri::command]
 pub fn reveal_file(app: AppHandle, ctx: Ctx<'_>, path: String) -> Result<(), String> {
     let file = library_file(&ctx, &path)?;
+    #[cfg(windows)]
+    {
+        let _ = app;
+        crate::platform::reveal(&file)
+    }
+    #[cfg(not(windows))]
     app.opener()
         .reveal_item_in_dir(file)
         .map_err(|e| format!("Could not open the folder: {e}"))
@@ -248,10 +265,7 @@ pub fn reveal_file(app: AppHandle, ctx: Ctx<'_>, path: String) -> Result<(), Str
 #[tauri::command]
 pub async fn trash_file(ctx: Ctx<'_>, path: String) -> Result<(), String> {
     let file = library_file(&ctx, &path)?;
-    blocking(move || {
-        trash::delete(&file).map_err(|e| format!("Could not move it to the Recycle Bin: {e}"))
-    })
-    .await?
+    blocking(move || crate::platform::trash(&file)).await?
 }
 
 #[tauri::command]
@@ -427,6 +441,9 @@ pub fn take_notices(ctx: Ctx<'_>) -> Vec<String> {
 /// `navigator.clipboard`).
 #[tauri::command]
 pub async fn read_clipboard() -> Result<String, String> {
+    #[cfg(target_os = "android")]
+    return Err("Paste with a long press in the box instead.".into());
+    #[cfg(not(target_os = "android"))]
     blocking(|| {
         arboard::Clipboard::new()
             .and_then(|mut c| c.get_text())
@@ -441,4 +458,135 @@ pub async fn read_clipboard() -> Result<String, String> {
 #[tauri::command]
 pub fn initial_screen() -> Option<String> {
     std::env::args().find_map(|a| a.strip_prefix("--screen=").map(str::to_string))
+}
+
+// ── Music (the phone's player and library) ─────────────────────────────────
+
+/// Tags per file version, loaded on first use and kept for the session.
+static TAGS: Mutex<Option<crate::music::TagCache>> = Mutex::new(None);
+
+/// Every library song with its tags. Tags not cached yet are read here
+/// (lofty reads only the headers, about a millisecond a file).
+#[tauri::command]
+pub async fn music_library(ctx: Ctx<'_>) -> Result<Vec<crate::music::Song>, String> {
+    let shared = Arc::clone(&ctx);
+    blocking(move || {
+        let root = output_root(&shared);
+        if !root.is_dir() {
+            return Ok(Vec::new());
+        }
+        let tracks = library::scan(&root, &lock(&shared.durations));
+        let file = shared.data_dir.join("tags.json");
+        let mut tags = lock(&TAGS);
+        let cache = tags.get_or_insert_with(|| crate::settings::read_json(&file).0);
+        let before = cache.len();
+        let songs = crate::music::songs(&tracks, cache);
+        let added = cache.len() != before;
+        crate::music::prune(cache, &tracks);
+        if added || cache.len() != tracks.len() {
+            let _ = crate::settings::write_json(&file, &*cache);
+        }
+        Ok(songs)
+    })
+    .await?
+}
+
+/// The song's cover as JPEG bytes (an ArrayBuffer in JS); `size` 0 for full size.
+#[tauri::command]
+pub async fn cover(ctx: Ctx<'_>, path: String, size: u32) -> Result<tauri::ipc::Response, String> {
+    let shared = Arc::clone(&ctx);
+    blocking(move || {
+        let file = library_file(&shared, &path)?;
+        crate::music::cover(&file, size.min(1024), &shared.data_dir.join("covers"))
+            .map(tauri::ipc::Response::new)
+            .ok_or_else(|| "No cover".to_string())
+    })
+    .await?
+}
+
+#[tauri::command]
+pub async fn edit_tags(
+    ctx: Ctx<'_>,
+    path: String,
+    title: String,
+    artist: String,
+    album: String,
+) -> Result<(), String> {
+    if title.trim().is_empty() {
+        return Err("A song needs a title.".into());
+    }
+    let shared = Arc::clone(&ctx);
+    blocking(move || {
+        crate::music::write_tags(&library_file(&shared, &path)?, &title, &artist, &album)
+    })
+    .await?
+}
+
+#[tauri::command]
+pub fn playlists(ctx: Ctx<'_>) -> Vec<crate::music::Playlist> {
+    crate::music::playlists(&output_root(&ctx))
+}
+
+/// Create or replace a playlist. Only library files can go in.
+#[tauri::command]
+pub fn save_playlist(ctx: Ctx<'_>, name: String, songs: Vec<String>) -> Result<(), String> {
+    let root = output_root(&ctx);
+    let file = crate::music::playlist_file(&root, &name)?;
+    crate::music::check_writable(&file)?;
+    // Lines already in the list stay as they are, even songs that are missing
+    // right now or live outside the library; only new songs must be library files.
+    let kept: std::collections::HashSet<PathBuf> =
+        crate::music::read_m3u(&file).into_iter().collect();
+    let songs: Vec<PathBuf> = songs
+        .iter()
+        .filter_map(|s| match kept.contains(Path::new(s)) {
+            true => Some(PathBuf::from(s)),
+            false => library_file(&ctx, s).ok(),
+        })
+        .collect();
+    crate::music::write_m3u(&file, &songs)
+}
+
+#[tauri::command]
+pub fn rename_playlist(ctx: Ctx<'_>, from: String, to: String) -> Result<(), String> {
+    let root = output_root(&ctx);
+    let (old, new) = (
+        crate::music::playlist_file(&root, &from)?,
+        crate::music::playlist_file(&root, &to)?,
+    );
+    // "gym" -> "Gym" is the same file on Windows: let a case-only rename through.
+    let same = from.trim().eq_ignore_ascii_case(to.trim());
+    if new.exists() && !same {
+        return Err(format!("There is already a playlist called {}.", to.trim()));
+    }
+    // Keep the old file's .m3u or .m3u8.
+    let new = new.with_extension(old.extension().unwrap_or_default());
+    std::fs::rename(old, new).map_err(|e| format!("Could not rename the playlist: {e}"))
+}
+
+#[tauri::command]
+pub fn delete_playlist(ctx: Ctx<'_>, name: String) -> Result<(), String> {
+    let file = crate::music::playlist_file(&output_root(&ctx), &name)?;
+    crate::platform::trash(&file)
+}
+
+/// The macOS CI's test hook (scripts/mac-e2e.sh): one line for its log. Does
+/// nothing outside a `--features e2e` build started with `SPOUT_E2E_LOG` set.
+#[cfg(feature = "e2e")]
+#[tauri::command]
+pub fn e2e_log(line: String) -> Result<(), String> {
+    use std::io::Write;
+    let path = std::env::var_os("SPOUT_E2E_LOG").ok_or("Not a test run.")?;
+    let mut f = std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
+        .map_err(|e| e.to_string())?;
+    writeln!(f, "{line}").map_err(|e| e.to_string())
+}
+
+#[cfg(not(feature = "e2e"))]
+#[tauri::command]
+pub fn e2e_log(_line: String) -> Result<(), String> {
+    Err("Not a test build.".into())
 }

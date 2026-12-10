@@ -72,9 +72,11 @@ export function Button({
 
 /**
  * The frame every screen shares: a title row that stays put (title, one line
- * of status under it, actions on the right) over a body that scrolls. Same
- * padding and the same content width everywhere, so switching screens never
- * moves the title.
+ * of status under it, actions on the right) over a body that scrolls. The
+ * title sits at the same place on every screen, Library included (24 px in,
+ * left-aligned), so switching screens never moves it. `width` caps a form or a
+ * list for reading; the header keeps the same cap so its actions sit at the
+ * column's right edge, not the window's.
  */
 export function Page({
   title,
@@ -83,6 +85,7 @@ export function Page({
   children,
   scroll = true,
   footer,
+  width = 1080,
 }: {
   title: string;
   meta?: ReactNode;
@@ -91,11 +94,13 @@ export function Page({
   /** False when the body manages its own scrolling (lists with a log below). */
   scroll?: boolean;
   footer?: ReactNode;
+  width?: number;
 }) {
+  const cap = { maxWidth: width };
   return (
     <div className="flex-1 min-h-0 flex flex-col">
-      <header className="shrink-0 px-6 pt-4 pb-3" data-tauri-drag-region>
-        <div className="mx-auto max-w-[1080px] flex items-end justify-between gap-4">
+      <header className="shrink-0 px-4 sm:px-6 pt-5 pb-3" data-tauri-drag-region>
+        <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2" style={cap} data-tauri-drag-region>
           <div className="min-w-0">
             <h1 className="t-display truncate">{title}</h1>
             {meta && <div className="t-caption tnum mt-1 flex items-center gap-1.5 min-w-0">{meta}</div>}
@@ -103,14 +108,14 @@ export function Page({
           {actions && <div className="flex items-center gap-1.5 shrink-0 pb-0.5">{actions}</div>}
         </div>
       </header>
-      <div className={`flex-1 min-h-0 px-6 ${scroll ? "overflow-auto scroll-fade-top" : "flex flex-col"}`}>
-        <div className={`mx-auto max-w-[1080px] w-full ${scroll ? "pt-2 pb-8" : "flex-1 min-h-0 flex flex-col pt-2 pb-4"}`}>
+      <div className={`flex-1 min-h-0 px-4 sm:px-6 ${scroll ? "overflow-auto scroll-fade-top" : "flex flex-col"}`}>
+        <div className={`w-full ${scroll ? "pt-2 pb-8" : "flex-1 min-h-0 flex flex-col pt-2 pb-4"}`} style={cap}>
           {children}
         </div>
       </div>
       {footer && (
-        <div className="shrink-0 px-6 pb-4">
-          <div className="mx-auto max-w-[1080px]">{footer}</div>
+        <div className="shrink-0 px-4 sm:px-6 pb-4">
+          <div style={cap}>{footer}</div>
         </div>
       )}
     </div>

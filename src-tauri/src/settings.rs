@@ -35,7 +35,17 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            output_dir: default_output(std::env::var_os("USERPROFILE").map(PathBuf::from)),
+            // Android: the shared Music folder (EXTERNAL_STORAGE is /sdcard).
+            output_dir: default_output(
+                std::env::var_os(if cfg!(target_os = "android") {
+                    "EXTERNAL_STORAGE"
+                } else if cfg!(windows) {
+                    "USERPROFILE"
+                } else {
+                    "HOME"
+                })
+                .map(PathBuf::from),
+            ),
             format: "mp3".into(),
             bitrate: "320k".into(),
             threads: 16,
@@ -125,7 +135,10 @@ impl Settings {
             return Err("The proxy address should look like http://127.0.0.1:8080".into());
         }
         if !spotdl_name_ok(&self.spotdl_path) {
-            return Err("The spotDL path should end in spotdl.exe.".into());
+            return Err(format!(
+                "The spotDL path should end in {}.",
+                crate::deps::exe("spotdl")
+            ));
         }
         Ok(())
     }
@@ -168,7 +181,7 @@ fn template_ok(template: &str) -> bool {
     !t.is_empty() && !t.starts_with('-') && !t.contains("..")
 }
 
-/// The spotDL path must name a `spotdl*.exe`: the app runs it, and the live
+/// The spotDL path must name a `spotdl*.exe` (`spotdl` on a Mac): the app runs it, and the live
 /// check runs it with `--version` while the field is being typed in, so
 /// anything else (`calc.exe`, an installer) must never get that far.
 /// Empty means Spout's own copy and is fine.
@@ -177,14 +190,30 @@ pub fn spotdl_name_ok(path: &str) -> bool {
         || std::path::Path::new(path.trim())
             .file_name()
             .map(|n| n.to_string_lossy().to_ascii_lowercase())
-            .is_some_and(|n| n.starts_with("spotdl") && n.ends_with(".exe"))
+            .is_some_and(|n| {
+                if cfg!(windows) {
+                    n.starts_with("spotdl") && n.ends_with(".exe")
+                } else {
+                    // No extension to tell a program by: only the venv's own name.
+                    n == "spotdl"
+                }
+            })
 }
 
-/// `%APPDATA%\SpotDL_GUI`, or `SPOTDL_GUI_DATA_DIR` when set (used by tests and
-/// screenshots so they never touch the real settings and history).
+/// `%APPDATA%\SpotDL_GUI` (`~/Library/Application Support/Spout` on a Mac),
+/// or `SPOTDL_GUI_DATA_DIR` when set (used by tests and screenshots so they
+/// never touch the real settings and history).
 pub fn data_dir() -> PathBuf {
     if let Some(dir) = std::env::var_os("SPOTDL_GUI_DATA_DIR") {
         return PathBuf::from(dir);
+    }
+    // A Mac app started from Finder runs in `/`, so there is no `.` fallback.
+    #[cfg(target_os = "macos")]
+    if let Some(home) = std::env::var_os("HOME") {
+        return PathBuf::from(home)
+            .join("Library")
+            .join("Application Support")
+            .join("Spout");
     }
     match std::env::var_os("APPDATA") {
         Some(appdata) => PathBuf::from(appdata).join("SpotDL_GUI"),
@@ -272,11 +301,26 @@ fn default_output(profile: Option<PathBuf>) -> String {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn only_a_spotdl_program_is_accepted() {
+        use super::spotdl_name_ok;
+        assert!(spotdl_name_ok(""));
+        if cfg!(windows) {
+            assert!(spotdl_name_ok(r"C:\x\Scripts\spotdl.exe"));
+            assert!(!spotdl_name_ok(r"C:\x\spotdl-setup.bat"));
+        } else {
+            assert!(spotdl_name_ok("/Users/x/venv/bin/spotdl"));
+            assert!(!spotdl_name_ok("/Users/x/Downloads/spotdl-setup.command"));
+        }
+    }
+
+    #[test]
     fn default_songs_folder_is_music_spout() {
-        assert_eq!(
-            super::default_output(Some(r"C:\Users\x".into())),
-            r"C:\Users\x\Music\Spout"
-        );
+        let (home, want) = if cfg!(windows) {
+            (r"C:\Users\x", r"C:\Users\x\Music\Spout")
+        } else {
+            ("/Users/x", "/Users/x/Music/Spout")
+        };
+        assert_eq!(super::default_output(Some(home.into())), want);
         assert!(super::default_output(None).ends_with("Spout songs"));
     }
 

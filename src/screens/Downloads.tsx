@@ -16,6 +16,7 @@ import {
 import { api, errorMessage, onLogLine, subscribe, type Job, type LogLine, type Song } from "../api";
 import { Button, Card, EmptyState, Meta, Page, Pill, Progress } from "../components/ui";
 import { percent, plural } from "../lib/format";
+import { isAndroid } from "../lib/platform";
 import { listItem } from "../lib/motion";
 
 const LOG_CAP = 5000;
@@ -253,6 +254,8 @@ function JobCard({ job, onError, onlyFailed }: { job: Job; onError: (m: string) 
             <Meta
               items={[
                 KIND[job.kind],
+                // On a phone the state pill rides in this line, so the name keeps its width.
+                isAndroid && <Pill tone={pill.tone}>{pill.label}</Pill>,
                 progressText,
                 job.duplicates > 0 && (
                   <span title={`${plural(job.duplicates, "song")} appeared twice in this link and came down once`}>
@@ -273,7 +276,7 @@ function JobCard({ job, onError, onlyFailed }: { job: Job; onError: (m: string) 
           </div>
         </div>
 
-        <Pill tone={pill.tone}>{pill.label}</Pill>
+        {!isAndroid && <Pill tone={pill.tone}>{pill.label}</Pill>}
 
         <div className="flex items-center gap-1 shrink-0">
           {!finished && (
@@ -281,7 +284,7 @@ function JobCard({ job, onError, onlyFailed }: { job: Job; onError: (m: string) 
               Cancel
             </Button>
           )}
-          {finished && got > 0 && (
+          {finished && got > 0 && !isAndroid && (
             <Button
               size="sm"
               variant="plain"
@@ -354,7 +357,7 @@ function SongRow({ song, onError }: { song: Song; onError: (m: string) => void }
         <span className="t-caption shrink-0" style={song.status === "failed" ? { color: "var(--red)" } : undefined}>
           {song.status === "processing" ? song.stage || s.label : s.label}
         </span>
-        <span className="shrink-0 w-[68px] flex justify-end">
+        <span className={`shrink-0 w-[68px] justify-end ${isAndroid ? "hidden" : "flex"}`}>
           {song.url && (
             <button
               onClick={() => api.openLink(song.url as string).catch((e) => onError(errorMessage(e)))}
@@ -428,10 +431,10 @@ function LogPanel({ onError }: { onError: (m: string) => void }) {
           className="pressable btn-plain flex items-center gap-2 flex-1 min-w-0 h-8 px-1.5 rounded-[var(--r-md)] text-left"
         >
           {open ? <ChevronDown size={14} aria-hidden /> : <ChevronRight size={14} aria-hidden />}
-          <span className="t-label" style={{ color: "var(--fg)" }}>
+          <span className="t-label whitespace-nowrap" style={{ color: "var(--fg)" }}>
             spotDL log
           </span>
-          <span className="t-caption tnum">{plural(lines.length, "line")}</span>
+          {!isAndroid && <span className="t-caption tnum">{plural(lines.length, "line")}</span>}
           {errors > 0 && <Pill tone="red">{plural(errors, "error")}</Pill>}
         </button>
         <Button size="sm" variant="plain" onClick={copy} disabled={lines.length === 0} title="Copy the whole log">

@@ -1,0 +1,90 @@
+{
+  "tab Songs → Albums": {
+    "frames": 68,
+    "blankFrames": 0,
+    "pictureFlashFrames": 2,
+    "titleXPositions": [
+      256
+    ],
+    "lowestOpacity": 1
+  },
+  "tab Albums → Artists": {
+    "frames": 63,
+    "blankFrames": 0,
+    "pictureFlashFrames": 1,
+    "titleXPositions": [
+      256
+    ],
+    "lowestOpacity": 1
+  },
+  "tab Artists → Playlists": {
+    "frames": 64,
+    "blankFrames": 0,
+    "pictureFlashFrames": 1,
+    "titleXPositions": [
+      256
+    ],
+    "lowestOpacity": 1
+  },
+  "tab Playlists → Home": {
+    "frames": 66,
+    "blankFrames": 7,
+    "pictureFlashFrames": 2,
+    "titleXPositions": [
+      256,
+      286
+    ],
+    "lowestOpacity": 0
+  },
+  "tab Home → Downloads": {
+    "frames": 45,
+    "blankFrames": 7,
+    "pictureFlashFrames": 0,
+    "titleXPositions": [
+      286,
+      256
+    ],
+    "lowestOpacity": 0
+  },
+  "tab Downloads → Songs": {
+    "frames": 65,
+    "blankFrames": 6,
+    "pictureFlashFrames": 1,
+    "titleXPositions": [
+      256
+    ],
+    "lowestOpacity": 0
+  },
+  "click a song tile (Songs)": {
+    "frames": 81,
+    "clickedMovedPx": 58.3,
+    "clickedResizedPx": 58.3,
+    "neighbourMovedPx": 0,
+    "neighbourResizedPx": 58.3
+  },
+  "click a song on an album page": {
+    "frames": 79,
+    "clickedMovedPx": 58.1,
+    "clickedResizedPx": 58.1,
+    "neighbourMovedPx": 0,
+    "neighbourResizedPx": 58.1
+  },
+  "press an album tile": {
+    "frames": 84,
+    "clickedMovedPx": 52.2,
+    "clickedResizedPx": 52.1,
+    "neighbourMovedPx": 0,
+    "neighbourResizedPx": 52.2
+  },
+  "seek to 75 %": {
+    "frames": 122,
+    "framesUntilBarAtTarget": 15,
+    "jumpBackFramesAfterReachingTarget": 0,
+    "playbackReachedTarget": true,
+    "barSteps": 7
+  },
+  "playing for 1 s": {
+    "frames": 84,
+    "distinctBarPositions": 6
+  }
+}

@@ -72,6 +72,23 @@ export type Track = {
   modified: number;
   duration: number | null;
 };
+/** A library file with its tags (the phone's music library). */
+export type LibrarySong = {
+  path: string;
+  title: string;
+  artist: string;
+  album: string;
+  album_artist: string;
+  track: number | null;
+  duration: number | null;
+  /** kbit/s. */
+  bitrate: number | null;
+  has_cover: boolean;
+  ext: string;
+  size: number;
+  modified: number;
+};
+export type Playlist = { name: string; songs: string[] };
 export type ToolStatus = {
   spotdl_exists: boolean;
   spotdl_version: string | null;
@@ -81,7 +98,7 @@ export type ToolStatus = {
 };
 export type ProxyTest = { ok: boolean; detail: string; millis: number };
 export type DepsItem = {
-  id: "uv" | "spotdl" | "ytdlp" | "ffmpeg";
+  id: "uv" | "spotdl" | "ytdlp" | "ffmpeg" | "deno";
   name: string;
   version: string | null;
   installed: boolean;
@@ -89,7 +106,7 @@ export type DepsItem = {
   custom: boolean;
   path: string;
 };
-export type DepsProgress = { item: "uv" | "spotdl" | "ffmpeg"; stage: string; done: number; total: number | null };
+export type DepsProgress = { item: "uv" | "spotdl" | "ffmpeg" | "deno"; stage: string; done: number; total: number | null };
 export type DepsStatus = {
   folder: string;
   ready: boolean;
@@ -128,6 +145,15 @@ export const api = {
   playFile: (path: string) => invoke<void>("play_file", { path }),
   revealFile: (path: string) => invoke<void>("reveal_file", { path }),
   trashFile: (path: string) => invoke<void>("trash_file", { path }),
+  musicLibrary: () => invoke<LibrarySong[]>("music_library"),
+  /** JPEG bytes; `size` 0 for the full picture. */
+  cover: (path: string, size: number) => invoke<ArrayBuffer>("cover", { path, size }),
+  editTags: (path: string, title: string, artist: string, album: string) =>
+    invoke<void>("edit_tags", { path, title, artist, album }),
+  playlists: () => invoke<Playlist[]>("playlists"),
+  savePlaylist: (name: string, songs: string[]) => invoke<void>("save_playlist", { name, songs }),
+  renamePlaylist: (from: string, to: string) => invoke<void>("rename_playlist", { from, to }),
+  deletePlaylist: (name: string) => invoke<void>("delete_playlist", { name }),
   openOutputFolder: () => invoke<void>("open_output_folder"),
   openLink: (url: string) => invoke<void>("open_link", { url }),
 

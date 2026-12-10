@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 
 use crate::library::ffprobe_path;
-use crate::runner::{apply_proxy_env, kill_tree, quiet_command, run_streaming};
+use crate::runner::{apply_proxy_env, kill_tree, quiet_command, run_streaming, spotdl_command};
 use crate::settings::{proxy_url_ok, spotdl_name_ok, Settings};
 
 #[derive(Debug, Serialize)]
@@ -24,10 +24,12 @@ pub fn check_tools(s: &Settings) -> ToolStatus {
     let spotdl = Path::new(s.spotdl_path.trim());
     // Only ever run a spotdl*.exe: this check fires while the path is being
     // typed, and must not start whatever program the text happens to name.
-    let spotdl_exists = spotdl.is_file() && spotdl_name_ok(&s.spotdl_path);
+    // On Android the path is always the built-in launcher.
+    let spotdl_exists =
+        spotdl.is_file() && (cfg!(target_os = "android") || spotdl_name_ok(&s.spotdl_path));
     let spotdl_version = spotdl_exists
         .then(|| {
-            let mut cmd = quiet_command(spotdl);
+            let mut cmd = spotdl_command(&s.spotdl_path);
             cmd.arg("--version");
             output_within(cmd, Duration::from_secs(10))
         })
@@ -128,9 +130,9 @@ pub fn test_proxy(url: &str) -> ProxyTest {
     }
 }
 
-/// `python.exe` of the venv that owns the configured spotdl.exe.
+/// `python(.exe)` of the venv that owns the configured spotDL.
 fn venv_python(spotdl_path: &str) -> Option<PathBuf> {
-    let py = Path::new(spotdl_path.trim()).with_file_name("python.exe");
+    let py = Path::new(spotdl_path.trim()).with_file_name(crate::deps::exe("python"));
     py.is_file().then_some(py)
 }
 
@@ -240,8 +242,15 @@ otepad.exe"
 
     #[test]
     fn a_hanging_program_is_killed_after_the_timeout() {
-        let mut cmd = quiet_command("cmd");
-        cmd.args(["/C", "ping -n 30 127.0.0.1 >nul"]);
+        let cmd = if cfg!(windows) {
+            let mut c = quiet_command("cmd");
+            c.args(["/C", "ping -n 30 127.0.0.1 >nul"]);
+            c
+        } else {
+            let mut c = quiet_command("sh");
+            c.args(["-c", "sleep 30"]);
+            c
+        };
         let started = Instant::now();
         assert!(output_within(cmd, Duration::from_millis(800)).is_none());
         assert!(

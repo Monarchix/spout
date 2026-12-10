@@ -1,6 +1,6 @@
 [package]
 name = "spout"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 description = "A Windows desktop app for spotDL"
 license = "MIT"
@@ -9,16 +9,22 @@ repository = "https://github.com/Monarchix/spout"
 [lib]
 name = "spout"
 path = "src/lib.rs"
+# cdylib: the Android app loads the core as libspout.so.
+crate-type = ["staticlib", "cdylib", "rlib"]
 
 [[bin]]
 name = "spout"
 path = "src/main.rs"
 
+[features]
+# The macOS CI's UI test hook (scripts/mac-e2e.sh). Never in a release build.
+e2e = []
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["protocol-asset"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-opener = "2"
 tauri-plugin-notification = "2"
@@ -26,14 +32,20 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # Proxy reachability test only. HTTP proxies only: spotDL refuses SOCKS.
 ureq = "2"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+sha2 = "0.11.3"
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
+lofty = "0.26.0"
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
+
+[target.'cfg(windows)'.dependencies]
+win32job = "2.1.0"
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
 # Clipboard watcher.
 arboard = { version = "3", default-features = false }
 # Deleting from the library goes to the Recycle Bin, never a permanent delete.
 trash = "5"
-chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
-win32job = "2.1.0"
-sha2 = "0.11.3"
-zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 
 [lints.rust]
 unsafe_code = "forbid"

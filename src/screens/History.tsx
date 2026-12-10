@@ -4,9 +4,11 @@ import { Clock } from "lucide-react";
 import { api, errorMessage, onHistoryChanged, subscribe, type HistoryEntry } from "../api";
 import { Button, Card, EmptyState, Page, SearchField } from "../components/ui";
 import { dayLabel, plural } from "../lib/format";
+import { isAndroid } from "../lib/platform";
 
 const MAX_ROWS = 600;
-const COLUMNS = "64px minmax(0,1fr) auto auto";
+// On a phone the time and links go under the name.
+const COLUMNS = isAndroid ? "minmax(0,1fr) auto" : "64px minmax(0,1fr) auto auto";
 
 const KIND = (link: string): "song" | "album" | "playlist" | "artist" => {
   const m = link.match(/open\.spotify\.com\/(track|album|playlist|artist)\//)?.[1];
@@ -122,7 +124,7 @@ export function History({
         </Card>
       )}
 
-      <Card pad={false} className="flex-1 min-h-0 flex flex-col overflow-hidden">
+      <Card pad={false} className="min-h-0 flex flex-col overflow-hidden">
         <div className="flex-1 min-h-0 overflow-auto">
           {shown.length === 0 && entries !== null && (
             <div className="px-3.5 py-8 text-center t-body" style={{ color: "var(--fg-secondary)" }}>
@@ -142,7 +144,10 @@ export function History({
                 {heading && (
                   <div
                     className="group-label sticky top-0 z-10 px-3.5 h-8 flex items-center border-b border-[color:var(--hairline)]"
-                    style={{ background: "color-mix(in srgb, var(--raised) 92%, transparent)", backdropFilter: "blur(8px)" }}
+                    style={{
+                      background: "color-mix(in srgb, var(--raised) 92%, transparent)",
+                      backdropFilter: "blur(8px)",
+                    }}
                   >
                     {day}
                   </div>
@@ -151,27 +156,30 @@ export function History({
                   className="row grid items-center gap-3 px-3.5 border-b border-[color:var(--hairline)] hover:bg-[var(--fill)]"
                   style={{ gridTemplateColumns: COLUMNS, minHeight: "var(--row-h)" }}
                 >
-                  <span className="t-caption tnum">{time(e.date)}</span>
-                  <span className="t-body truncate selectable bidi min-w-0">{e.name}</span>
-                  <span className="flex items-center gap-0.5 t-caption">
-                    {e.youtube_url && (
+                  {!isAndroid && <span className="t-caption tnum">{time(e.date)}</span>}
+                  <span className={isAndroid ? "min-w-0 py-1.5" : "contents"}>
+                    <span className="t-body truncate selectable bidi min-w-0 block">{e.name}</span>
+                    <span className={`flex items-center gap-0.5 t-caption whitespace-nowrap${isAndroid ? "" : " row-actions"}`}>
+                      {isAndroid && <span className="tnum pr-1">{time(e.date)}</span>}
+                      {e.youtube_url && (
+                        <button
+                          onClick={() => open(e.youtube_url as string)}
+                          className="pressable btn-link px-1.5 py-0.5 rounded-[var(--r-sm)]"
+                          title={`The source it was downloaded from: ${e.youtube_url}`}
+                        >
+                          YouTube
+                        </button>
+                      )}
                       <button
-                        onClick={() => open(e.youtube_url as string)}
+                        onClick={() => open(e.spotify_link)}
                         className="pressable btn-link px-1.5 py-0.5 rounded-[var(--r-sm)]"
-                        title={`The source it was downloaded from: ${e.youtube_url}`}
+                        title={e.spotify_link}
                       >
-                        YouTube
+                        {kind === "song" ? "Spotify" : `Spotify ${kind}`}
                       </button>
-                    )}
-                    <button
-                      onClick={() => open(e.spotify_link)}
-                      className="pressable btn-link px-1.5 py-0.5 rounded-[var(--r-sm)]"
-                      title={e.spotify_link}
-                    >
-                      {kind === "song" ? "Spotify" : `Spotify ${kind}`}
-                    </button>
+                    </span>
                   </span>
-                  <span className="flex justify-end">
+                  <span className={`flex justify-end${isAndroid ? "" : " row-actions"}`}>
                     <Button
                       size="sm"
                       variant="plain"
@@ -182,7 +190,7 @@ export function History({
                           : `This song came from a whole ${kind} link, so all of it is queued again. Files already on disk are skipped unless Settings says to replace them.`
                       }
                     >
-                      {kind === "song" ? "Download again" : `Download ${kind} again`}
+                      Download again
                     </Button>
                   </span>
                 </div>

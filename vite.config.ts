@@ -11,7 +11,7 @@ export default defineConfig({
   define: { __APP_VERSION__: JSON.stringify(tauriConf.version) },
   // Tauri expects a fixed port and fails if it is already taken, rather than
   // silently serving the app somewhere the webview is not looking.
-  server: { port: 1420, strictPort: true },
+  server: { port: 1420, strictPort: true, watch: { ignored: ["**/src-tauri/**"] } },
   build: { target: "chrome120", sourcemap: false },
   clearScreen: false,
 });

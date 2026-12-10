@@ -29,10 +29,18 @@ pub struct Track {
 
 pub type DurationCache = HashMap<String, f64>;
 
+/// Hidden files are skipped: Android's trash keeps deleted songs in place
+/// as `.trashed-…`.
 fn is_audio(path: &Path) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| AUDIO_EXTS.contains(&e.to_ascii_lowercase().as_str()))
+    let hidden = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.starts_with('.'));
+    !hidden
+        && path
+            .extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| AUDIO_EXTS.contains(&e.to_ascii_lowercase().as_str()))
 }
 
 /// Every audio file under `root`, newest first.
@@ -184,9 +192,16 @@ fn is_unfinished(stem: &str, cut_short: &[String], finished: &[String]) -> bool 
         })
 }
 
-/// `ffprobe.exe` next to the configured ffmpeg, else whatever is on PATH.
+/// `ffprobe(.exe)` next to the configured ffmpeg, else whatever is on PATH.
 pub fn ffprobe_path(ffmpeg: &str) -> PathBuf {
-    let sibling = Path::new(ffmpeg.trim()).with_file_name("ffprobe.exe");
+    let name = if cfg!(target_os = "android") {
+        "libffprobe.so"
+    } else if cfg!(windows) {
+        "ffprobe.exe"
+    } else {
+        "ffprobe"
+    };
+    let sibling = Path::new(ffmpeg.trim()).with_file_name(name);
     if sibling.is_file() {
         sibling
     } else {
@@ -244,6 +259,7 @@ mod tests {
         std::fs::write(root.join("Rihanna").join("Diamonds.mp3"), b"x").expect("write");
         std::fs::write(root.join("loose.FLAC"), b"xy").expect("write");
         std::fs::write(root.join("cover.jpg"), b"x").expect("write");
+        std::fs::write(root.join(".trashed-1799394135-Gone.mp3"), b"x").expect("write");
 
         let tracks = scan(&root, &DurationCache::new());
         assert_eq!(tracks.len(), 2);

@@ -1,7 +1,7 @@
 {
   "name": "spout",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "license": "MIT",
   "type": "module",
   "scripts": {
@@ -11,7 +11,8 @@
     "tauri": "tauri",
     "logo": "node scripts/render-logo.mjs",
     "demo": "vite --mode demo --port 1430",
-    "shots": "node scripts/shots.mjs"
+    "shots": "node scripts/shots.mjs",
+    "test": "node --test tests/*.test.ts"
   },
   "dependencies": {
     "@tauri-apps/api": "~2.12.0",

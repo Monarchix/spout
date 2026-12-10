@@ -9,6 +9,7 @@ use std::sync::mpsc;
 use crate::settings::Settings;
 
 /// Windows `CREATE_NO_WINDOW`: no console flashes up behind the app.
+#[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// A `Command` that never opens a console window.
@@ -18,6 +19,26 @@ pub fn quiet_command(program: impl AsRef<std::ffi::OsStr>) -> Command {
     {
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+    #[cfg(unix)]
+    {
+        // Its own process group, so a cancel can kill what it starts too.
+        // shortcut: unlike Windows' job object, nothing ends this group if
+        // Spout itself is force-quit or crashes (Quit does end it); add a
+        // watchdog if that turns out to matter.
+        use std::os::unix::process::CommandExt;
+        cmd.process_group(0);
+    }
+    #[cfg(target_os = "android")]
+    crate::android::apply_env(&mut cmd);
+    cmd
+}
+
+/// The command that starts spotDL (`python -m spotdl` on Android).
+pub fn spotdl_command(spotdl: &str) -> Command {
+    let mut cmd = quiet_command(spotdl.trim());
+    if cfg!(target_os = "android") {
+        cmd.args(crate::android::SPOTDL_ARGS);
     }
     cmd
 }
@@ -56,6 +77,12 @@ pub fn build_args(s: &Settings, link: &str) -> Vec<String> {
     if s.sponsor_block {
         args.push("--sponsor-block".into());
     }
+    // Android has no Deno: yt-dlp's YouTube solver runs on the bundled QuickJS.
+    #[cfg(target_os = "android")]
+    {
+        args.push("--yt-dlp-args".into());
+        args.push(crate::android::yt_dlp_args());
+    }
     // Last, because `--m3u` takes an optional value and would otherwise
     // swallow whatever follows it.
     if s.m3u {
@@ -64,13 +91,56 @@ pub fn build_args(s: &Settings, link: &str) -> Vec<String> {
     args
 }
 
+/// The command line as the log shows it (passwords masked, see [`mask_passwords`]).
+pub fn shown_command(s: &Settings, link: &str) -> String {
+    format!("> spotdl {}", build_args(s, link).join(" "))
+}
+
+/// Replace the password in every `scheme://user:pass@host` in a log line
+/// with `***`, so a log copied into a bug report does not give a proxy
+/// password away. spotDL's own error lines can repeat the proxy too.
+pub fn mask_passwords(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(i) = rest.find("://") {
+        let (head, tail) = rest.split_at(i + 3);
+        out.push_str(head);
+        let end = tail
+            .find(|c: char| c.is_whitespace() || matches!(c, '\'' | '"' | ')' | ']' | '>' | ','))
+            .unwrap_or(tail.len());
+        let (url, after) = tail.split_at(end);
+        match url.rsplit_once('@').and_then(|(auth, host)| {
+            let (user, _) = auth.split_once(':')?;
+            Some(format!("{user}:***@{host}"))
+        }) {
+            Some(masked) => out.push_str(&masked),
+            None => out.push_str(url),
+        }
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
 /// Where Spout's spotDL keeps its Spotify web session (tokens and query
 /// hashes) between runs. Ignored by any other spotDL.
+/// Spout's own Deno goes first on PATH, where spotDL and yt-dlp look for it.
 pub fn apply_spout_env(cmd: &mut Command, deps_root: &Path) {
     cmd.env(
         "SPOTDL_FREE_CACHE",
         deps_root.join("cache").join("spotify-web-session.json"),
     );
+    let st = crate::deps::load_state(deps_root);
+    if let Some(dir) =
+        crate::deps::managed_deno(deps_root, &st).and_then(|d| d.parent().map(Path::to_path_buf))
+    {
+        let rest = std::env::var_os("PATH").unwrap_or_default();
+        if let Ok(path) =
+            std::env::join_paths(std::iter::once(dir).chain(std::env::split_paths(&rest)))
+        {
+            cmd.env("PATH", path);
+        }
+    }
 }
 
 /// Proxy variables for a child process. spotDL's own `--proxy` only covers the
@@ -173,14 +243,15 @@ pub fn run_spotdl(
     }
     if !Path::new(spotdl).is_file() {
         return Err(format!(
-            "spotdl.exe was not found at {spotdl}. Fix the path in Settings."
+            "{} was not found at {spotdl}. Fix the path in Settings.",
+            crate::deps::exe("spotdl")
         ));
     }
     let out = Path::new(s.output_dir.trim());
     std::fs::create_dir_all(out)
         .map_err(|e| format!("Could not create the output folder {}: {e}", out.display()))?;
 
-    let mut cmd = quiet_command(spotdl);
+    let mut cmd = spotdl_command(spotdl);
     cmd.args(build_args(s, link)).current_dir(out);
     apply_proxy_env(&mut cmd, s);
     apply_spout_env(&mut cmd, &crate::deps::root());
@@ -202,6 +273,24 @@ pub fn kill_on_close(child: &Child) -> Option<win32job::Job> {
 
 /// Kill a process and everything it started (spotDL spawns ffmpeg and yt-dlp).
 pub fn kill_tree(pid: u32) {
+    if cfg!(target_os = "android") {
+        return crate::android::kill_tree(pid);
+    }
+    if cfg!(unix) {
+        // The whole process group quiet_command gave it: asked to stop first,
+        // so ffmpeg and spotDL can remove their part files, then forced.
+        let group = format!("-{pid}");
+        let _ = std::process::Command::new("/bin/kill")
+            .args(["-TERM", "--", &group])
+            .status();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_secs(3));
+            let _ = std::process::Command::new("/bin/kill")
+                .args(["-KILL", "--", &group])
+                .status();
+        });
+        return;
+    }
     let _ = quiet_command("taskkill")
         .args(["/PID", &pid.to_string(), "/T", "/F"])
         .stdout(Stdio::null())
@@ -214,6 +303,29 @@ mod tests {
     use super::*;
 
     const LINK: &str = "https://open.spotify.com/track/3tyPOhuVnt5zd5kGfxbCyL";
+
+    #[test]
+    fn log_hides_the_proxy_password() {
+        let s = Settings {
+            proxy_enabled: true,
+            proxy_url: "http://me:secret1@127.0.0.1:8080".into(),
+            ..Settings::default()
+        };
+        let line = mask_passwords(&shown_command(&s, LINK));
+        assert!(!line.contains("secret1"), "{line}");
+        assert!(
+            line.contains("--proxy http://me:***@127.0.0.1:8080"),
+            "{line}"
+        );
+        assert_eq!(
+            mask_passwords(
+                "ProxyError('http://me:secret1@1.2.3.4:80') and https://open.spotify.com/x"
+            ),
+            "ProxyError('http://me:***@1.2.3.4:80') and https://open.spotify.com/x"
+        );
+        // spotDL itself still gets the real password.
+        assert!(build_args(&s, LINK).contains(&"http://me:secret1@127.0.0.1:8080".to_string()));
+    }
 
     #[test]
     fn default_args_match_the_known_working_command() {
@@ -263,10 +375,35 @@ mod tests {
             .filter(|(k, _)| *k == "SPOTDL_FREE_CACHE")
             .filter_map(|(_, v)| v.map(|v| v.to_string_lossy().into_owned()))
             .collect();
-        assert_eq!(
-            set,
-            vec![r"X:\deps\cache\spotify-web-session.json".to_string()]
-        );
+        let want = Path::new(r"X:\deps")
+            .join("cache")
+            .join("spotify-web-session.json");
+        assert_eq!(set, vec![want.to_string_lossy().into_owned()]);
+    }
+
+    /// A clean install has no `~/.spotdl/deno`: spotDL and yt-dlp find
+    /// Spout's own Deno first on PATH.
+    #[test]
+    fn spotdl_finds_spouts_own_deno_first() {
+        let root = std::env::temp_dir().join(format!("spout-deno-path-{}", std::process::id()));
+        let dir = root.join("deno-2.9.9-1");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(crate::deps::exe("deno")), b"").unwrap();
+        std::fs::write(
+            root.join("state.json"),
+            r#"{"deno":"deno-2.9.9-1","deno_version":"2.9.9"}"#,
+        )
+        .unwrap();
+        let mut cmd = quiet_command("spotdl");
+        apply_spout_env(&mut cmd, &root);
+        let path = cmd
+            .get_envs()
+            .find(|(k, _)| *k == "PATH")
+            .and_then(|(_, v)| v)
+            .expect("PATH set")
+            .to_owned();
+        assert_eq!(std::env::split_paths(&path).next(), Some(dir));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]
@@ -293,8 +430,15 @@ mod tests {
 
     #[test]
     fn streams_stdout_and_stderr_lines() {
-        let mut cmd = quiet_command("cmd");
-        cmd.args(["/C", "echo one& echo two 1>&2"]);
+        let cmd = if cfg!(windows) {
+            let mut c = quiet_command("cmd");
+            c.args(["/C", "echo one& echo two 1>&2"]);
+            c
+        } else {
+            let mut c = quiet_command("sh");
+            c.args(["-c", "echo one; echo two 1>&2"]);
+            c
+        };
         let mut lines = Vec::new();
         let mut pid = 0;
         let code = run_streaming(cmd, &mut |c| pid = c.id(), &mut |l| {
@@ -308,6 +452,7 @@ mod tests {
     }
 
     /// If Spout dies, the job handle closes and spotDL goes with it.
+    #[cfg(windows)]
     #[test]
     fn dropping_the_job_kills_the_process() {
         let mut child = quiet_command("cmd")

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence, LayoutGroup } from "motion/react";
 import {
   AlertTriangle,
@@ -6,6 +6,7 @@ import {
   Clipboard,
   Clock,
   Download,
+  House,
   Library as LibraryIcon,
   Plus,
   Settings as SettingsIcon,
@@ -28,21 +29,30 @@ import {
 } from "./api";
 import { Add } from "./screens/Add";
 import { Downloads } from "./screens/Downloads";
-import { Library } from "./screens/Library";
 import { History } from "./screens/History";
 import { SettingsScreen } from "./screens/Settings";
 import { Setup } from "./screens/Setup";
+import { Home } from "./screens/Home";
+import { Music, type MusicPage } from "./screens/Music";
+import { MiniPlayer, NowPlaying, type Notify } from "./components/music";
+import { reloadLibrary } from "./lib/music";
+import { DesktopLibrary, type LibraryTab } from "./desktop/Library";
+import { PlayerBar } from "./desktop/PlayerBar";
+import { SongPanel } from "./desktop/SongPanel";
+import { useSpaceToPlay } from "./desktop/keys";
 import { Button, ErrorBanner } from "./components/ui";
 import { Logo } from "./components/extra";
 import { plural, sinceLabel } from "./lib/format";
+import { isAndroid, isMac, MOD, modKey, TRASH } from "./lib/platform";
 import { settle, exit as exitT } from "./lib/motion";
 
-type Screen = "add" | "downloads" | "library" | "history" | "setup" | "settings";
+type Screen = "home" | "add" | "downloads" | "library" | "history" | "setup" | "settings";
 
 /** Named for their contents, not vague umbrellas — specificity is predictability.
  *  "setup" keeps its id (the --screen=setup launch argument), but the screen is
  *  where the tools live for the life of the app, so it is called Tools. */
 const NAV: { id: Screen; label: string; icon: typeof Plus }[] = [
+  { id: "home", label: "Home", icon: House },
   { id: "add", label: "Add", icon: Plus },
   { id: "downloads", label: "Downloads", icon: Download },
   { id: "library", label: "Library", icon: LibraryIcon },
@@ -50,6 +60,21 @@ const NAV: { id: Screen; label: string; icon: typeof Plus }[] = [
   { id: "setup", label: "Tools", icon: Wrench },
   { id: "settings", label: "Settings", icon: SettingsIcon },
 ];
+
+const DESKTOP_NAV = NAV;
+/** On Windows the library's four lists sit under Library in the sidebar. */
+const LIBRARY_TABS: { id: LibraryTab; label: string }[] = [
+  { id: "songs", label: "Songs" },
+  { id: "albums", label: "Albums" },
+  { id: "artists", label: "Artists" },
+  { id: "playlists", label: "Playlists" },
+];
+/** The phone's bar: History opens from Home, Tools only while the tools unpack. */
+const PHONE_NAV = (["home", "library", "add", "downloads", "settings"] as Screen[]).map(
+  (id) => NAV.find((n) => n.id === id) ?? NAV[0],
+);
+
+const SONG_PANEL_KEY = "spout.songPanel";
 
 type Toast = {
   id: number;
@@ -66,7 +91,15 @@ export default function App() {
   // Null until the launch arguments are known, so a window asked to open on
   // another screen never mounts Add first.
   const [screenState, setScreen] = useState<Screen | null>(null);
-  const screen: Screen = screenState ?? "add";
+  const screen: Screen = screenState ?? (isAndroid ? "home" : "add");
+  const [musicPage, setMusicPage] = useState<MusicPage | null>(null);
+  const [playerOpen, setPlayerOpen] = useState(false);
+  const [libraryTab, setLibraryTab] = useState<LibraryTab>("songs");
+  const [songPanel, setSongPanelState] = useState(() => localStorage.getItem(SONG_PANEL_KEY) !== "0");
+  const setSongPanel = useCallback((v: boolean) => {
+    localStorage.setItem(SONG_PANEL_KEY, v ? "1" : "0");
+    setSongPanelState(v);
+  }, []);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [deps, setDeps] = useState<DepsStatus | null>(null);
@@ -82,31 +115,41 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    api.getSettings().then(setSettings).catch((e) => setError(errorMessage(e)));
-    api.getQueue().then(setJobs).catch(() => {});
+    api
+      .getSettings()
+      .then(setSettings)
+      .catch((e) => setError(errorMessage(e)));
+    api
+      .getQueue()
+      .then(setJobs)
+      .catch(() => {});
     // First run (or a tool gone missing): open on Tools, where the install
     // shows its progress.
     Promise.all([api.initialScreen().catch(() => null), api.depsStatus().catch(() => null)]).then(([s, d]) => {
       if (s && NAV.some((n) => n.id === s)) setScreen(s as Screen);
-      else setScreen(d && !d.ready ? "setup" : "add");
+      else setScreen(d && !d.ready ? "setup" : isAndroid ? "home" : "add");
     });
   }, []);
 
   // Versions and update state for the sidebar footer.
   useEffect(() => {
-    const load = () => api.depsStatus().then(setDeps).catch(() => {});
+    const load = () =>
+      api
+        .depsStatus()
+        .then(setDeps)
+        .catch(() => {});
     load();
     return subscribe(onDepsChanged(load));
   }, []);
 
-  // Ctrl+1 … Ctrl+6 jump between screens.
+  // Ctrl+1 … Ctrl+6 (Cmd on a Mac) jump between screens.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!e.ctrlKey || e.altKey || e.shiftKey || e.metaKey) return;
+      if (!modKey(e) || e.altKey || e.shiftKey || (isMac ? e.ctrlKey : e.metaKey)) return;
       const n = Number(e.key);
-      if (n >= 1 && n <= NAV.length) {
+      if (n >= 1 && n <= DESKTOP_NAV.length) {
         e.preventDefault();
-        setScreen(NAV[n - 1].id);
+        setScreen(DESKTOP_NAV[n - 1].id);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -129,7 +172,10 @@ export default function App() {
       if (timer) return;
       timer = setTimeout(() => {
         timer = null;
-        api.getQueue().then(setJobs).catch(() => {});
+        api
+          .getQueue()
+          .then(setJobs)
+          .catch(() => {});
       }, 120);
     });
     return () => {
@@ -149,7 +195,7 @@ export default function App() {
             title: f.status === "cancelled" ? `Cancelled: ${f.title}` : `Finished: ${f.title}`,
             body:
               `${c.downloaded} downloaded · ${c.skipped} skipped · ${c.failed} failed` +
-              (f.removed > 0 ? ` · ${plural(f.removed, "unfinished file")} moved to the Recycle Bin` : ""),
+              (f.removed > 0 ? ` · ${plural(f.removed, "unfinished file")} moved to the ${TRASH}` : ""),
             action: { label: failed ? "See why" : "Show", screen: "downloads" },
           });
         }),
@@ -178,19 +224,27 @@ export default function App() {
     return saved;
   }, []);
 
+  const notify: Notify = useCallback((title, body = "", tone = "tint") => toast({ tone, title, body }), [toast]);
+  // Deleted or edited elsewhere (Files, another player): look again on the way in.
+  useEffect(() => {
+    if (isAndroid && (screen === "home" || screen === "library")) void reloadLibrary();
+  }, [screen]);
+
+  useSpaceToPlay();
+
   const dismiss = (id: number) => setToasts((prev) => prev.filter((x) => x.id !== id));
   const active = jobs.filter((j) => j.status === "waiting" || j.status === "processing").length;
   const current = jobs.find((j) => j.status === "processing");
 
   return (
-    <div className="h-full flex" style={{ background: "var(--bg)" }}>
+    <div className="app-shell h-full flex" style={{ background: "var(--bg)" }}>
       <nav
-        className="shrink-0 flex flex-col chrome"
+        className="app-nav shrink-0 flex flex-col chrome"
         style={{ width: "var(--sidebar-w)", borderRight: "1px solid var(--hairline)" }}
         aria-label="Main"
       >
         <div
-          className="flex items-center gap-2 px-4 shrink-0"
+          className="app-nav-brand flex items-center gap-2 px-4 shrink-0"
           style={{ height: "var(--chrome-h)" }}
           data-tauri-drag-region
         >
@@ -199,17 +253,22 @@ export default function App() {
         </div>
 
         <LayoutGroup id="nav">
-          <div className="px-2 pt-1 flex flex-col gap-0.5">
-            {NAV.map(({ id, label, icon: Icon }, i) => {
-              const isActive = screen === id;
+          <div className="app-nav-list px-2 pt-1 flex flex-col gap-0.5">
+            {/* On Android, Tools only shows itself while the built-in tools unpack on first start. */}
+            {(isAndroid ? PHONE_NAV : DESKTOP_NAV).map(({ id, label, icon: Icon }, i) => {
+              // On Windows the open list under Library carries the highlight, not Library itself.
+              const isActive = screen === id && (isAndroid || id !== "library");
               return (
+                <Fragment key={id}>
                 <button
-                  key={id}
-                  onClick={() => setScreen(id)}
+                  onClick={() => {
+                    setScreen(id);
+                    if (id === "library") setMusicPage(null);
+                  }}
                   aria-current={isActive ? "page" : undefined}
-                  title={`${label} (Ctrl+${i + 1})`}
-                  className="pressable nav-item relative flex items-center gap-2.5 h-8 px-2.5 rounded-[var(--r-md)] t-label"
-                  style={{ color: isActive ? "var(--tint)" : "var(--fg)" }}
+                  title={`${label} (${MOD}${i + 1})`}
+                  className={`nav-item relative flex items-center gap-2.5 h-8 px-2.5 rounded-[var(--r-md)] t-label${id === "setup" ? " nav-tools" : ""}${isAndroid && id === "add" ? " nav-add" : ""}`}
+                  style={{ color: isActive ? "var(--tint-text)" : "var(--fg)" }}
                 >
                   {/* The selection is one element that moves between rows, so
                       switching tabs reads as travel rather than a swap. */}
@@ -224,7 +283,7 @@ export default function App() {
                   <Icon
                     size={15}
                     className="relative shrink-0"
-                    style={{ color: isActive ? "var(--tint)" : "var(--fg-secondary)" }}
+                    style={{ color: isActive ? "var(--tint-text)" : "var(--fg-secondary)" }}
                     aria-hidden
                   />
                   <span className="relative flex-1 text-left">{label}</span>
@@ -244,6 +303,37 @@ export default function App() {
                     <span className="relative dot dot-red" aria-label="A tool is missing" />
                   )}
                 </button>
+                {!isAndroid && id === "library" && (
+                  <div className="flex flex-col gap-0.5 pl-[25px]" role="group" aria-label="Library">
+                    {LIBRARY_TABS.map((t) => {
+                      const on = screen === "library" && libraryTab === t.id;
+                      return (
+                        <button
+                          key={t.id}
+                          onClick={() => {
+                            setLibraryTab(t.id);
+                            setMusicPage(null);
+                            setScreen("library");
+                          }}
+                          aria-current={on ? "page" : undefined}
+                          className="nav-item relative flex items-center h-7 px-2.5 rounded-[var(--r-md)] t-label"
+                          style={{ color: on ? "var(--tint-text)" : "var(--fg-secondary)" }}
+                        >
+                          {on && (
+                            <motion.div
+                              layoutId="nav-active"
+                              className="absolute inset-0 rounded-[var(--r-md)]"
+                              style={{ background: "var(--tint-quiet)" }}
+                              transition={settle}
+                            />
+                          )}
+                          <span className="relative">{t.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+                </Fragment>
               );
             })}
           </div>
@@ -258,7 +348,7 @@ export default function App() {
         />
       </nav>
 
-      <main className="flex-1 min-w-0 flex flex-col overflow-hidden relative">
+      <main className="app-main flex-1 min-w-0 flex flex-col overflow-hidden relative">
         <AnimatePresence>
           {error && (
             <div className="px-6 pt-3 shrink-0">
@@ -269,17 +359,10 @@ export default function App() {
           )}
         </AnimatePresence>
 
-        {/* Screens cross-fade in place. They are peers, not a hierarchy, so
-            nothing should slide in from a direction that implies depth. */}
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div
-            key={screen}
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -4, transition: { duration: 0.12 } }}
-            transition={settle}
-            className="flex-1 min-h-0 flex flex-col"
-          >
+        <div className="flex-1 min-h-0 flex">
+          {/* Screens are peers: the new one is simply there, with a short fade
+              from mostly visible. No exit to wait for, so no blank frame. */}
+          <div key={screen} className="screen-in flex-1 min-w-0 min-h-0 flex flex-col">
             {screenState === "add" && settings && (
               <Add
                 settings={settings}
@@ -291,10 +374,29 @@ export default function App() {
                 onOpenDownloads={() => setScreen("downloads")}
               />
             )}
-            {screenState === "downloads" && (
-              <Downloads jobs={jobs} onError={setError} onAdd={() => setScreen("add")} />
+            {screenState === "downloads" && <Downloads jobs={jobs} onError={setError} onAdd={() => setScreen("add")} />}
+            {screenState === "home" && (
+              <Home
+                onAdd={() => setScreen("add")}
+                onHistory={() => setScreen("history")}
+                onOpen={(p) => {
+                  setMusicPage(p);
+                  setScreen("library");
+                }}
+              />
             )}
-            {screenState === "library" && <Library onError={setError} onAdd={() => setScreen("add")} />}
+            {screenState === "library" &&
+              (isAndroid ? (
+                <Music notify={notify} onAdd={() => setScreen("add")} page={musicPage} onPage={setMusicPage} />
+              ) : (
+                <DesktopLibrary
+                  tab={libraryTab}
+                  page={musicPage}
+                  onPage={setMusicPage}
+                  notify={notify}
+                  onAdd={() => setScreen("add")}
+                />
+              ))}
             {screenState === "history" && (
               <History onError={setError} onQueued={() => setScreen("downloads")} onAdd={() => setScreen("add")} />
             )}
@@ -310,10 +412,30 @@ export default function App() {
                 onOpenSetup={() => setScreen("setup")}
               />
             )}
-          </motion.div>
-        </AnimatePresence>
+          </div>
+          {!isAndroid && (
+            <SongPanel
+              on={songPanel}
+              notify={notify}
+              onAlbum={(key) => {
+                setMusicPage({ kind: "album", key });
+                setScreen("library");
+              }}
+              onArtist={(name) => {
+                setMusicPage({ kind: "artist", name });
+                setScreen("library");
+              }}
+            />
+          )}
+        </div>
 
-        <div className="absolute right-4 bottom-4 flex flex-col gap-2 items-end pointer-events-none" aria-live="polite">
+        {isAndroid && <MiniPlayer onOpen={() => setPlayerOpen(true)} />}
+        {!isAndroid && <PlayerBar panel={{ on: songPanel, set: setSongPanel }} />}
+
+        <div
+          className="app-toasts absolute z-[60] right-4 bottom-4 flex flex-col gap-2 items-end pointer-events-none"
+          aria-live="polite"
+        >
           <AnimatePresence>
             {toasts.map((t) => {
               const Icon = TOAST_ICON[t.tone];
@@ -360,6 +482,7 @@ export default function App() {
           </AnimatePresence>
         </div>
       </main>
+      {isAndroid && <NowPlaying open={playerOpen} onClose={() => setPlayerOpen(false)} notify={notify} />}
     </div>
   );
 }
@@ -396,7 +519,7 @@ function StatusFooter({
     activity = {
       dot: "dot-green",
       title: "Ready",
-      body: settings?.clipboard_watch ? "Watching the clipboard" : "Paste links on Add",
+      body: settings?.clipboard_watch && !isAndroid ? "Watching the clipboard" : "Paste links on Add",
     };
   }
 
@@ -417,10 +540,10 @@ function StatusFooter({
     };
 
   return (
-    <div className="mt-auto p-2 grid gap-0.5">
+    <div className="app-status mt-auto p-2 grid gap-0.5">
       <button
         onClick={() => onOpen(current || waiting > 0 ? "downloads" : "add")}
-        className="pressable nav-item flex items-center gap-2.5 w-full px-2.5 py-1.5 rounded-[var(--r-md)] text-left"
+        className="nav-item flex items-center gap-2.5 w-full px-2.5 py-1.5 rounded-[var(--r-md)] text-left"
         title={current || waiting > 0 ? "Open Downloads" : "Open Add"}
       >
         <span className={`dot ${activity.dot}`} aria-hidden />
@@ -431,7 +554,7 @@ function StatusFooter({
       </button>
       <button
         onClick={() => onOpen("setup")}
-        className="pressable nav-item flex items-center gap-2.5 w-full px-2.5 py-1.5 rounded-[var(--r-md)] text-left"
+        className={`nav-item items-center gap-2.5 w-full px-2.5 py-1.5 rounded-[var(--r-md)] text-left ${isAndroid ? "hidden" : "flex"}`}
         title="Versions, updates and the tools folder"
       >
         <span className={`dot ${tools.dot}`} aria-hidden />
