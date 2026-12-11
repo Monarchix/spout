@@ -23,7 +23,7 @@ Songs, albums, playlists and artists. No command line.
 <br>
 
 [![Download for Windows](https://img.shields.io/badge/Download%20for%20Windows-8b5cf6?style=for-the-badge&logo=windows&logoColor=white)](https://github.com/Monarchix/spout/releases/latest)
-[![macOS: coming soon](https://img.shields.io/badge/macOS-coming%20soon-555?style=for-the-badge&logo=apple&logoColor=white)](#on-a-mac)
+[![Download for macOS](https://img.shields.io/badge/Download%20for%20macOS-8b5cf6?style=for-the-badge&logo=apple&logoColor=white)](https://github.com/Monarchix/spout/releases/latest)
 [![Download for Android](https://img.shields.io/badge/Download%20for%20Android-8b5cf6?style=for-the-badge&logo=android&logoColor=white)](https://github.com/Monarchix/spout/releases/latest)
 
 [Install guide](docs/INSTALL.md) · [Usage guide](docs/USAGE.md) · [Troubleshooting](docs/USAGE.md#troubleshooting) · [Report a bug](https://github.com/Monarchix/spout/issues/new/choose)
@@ -137,9 +137,6 @@ else to set up. On a PC, a Mac or an Android phone.
 
 <a id="on-a-mac"></a>
 ### On a Mac
-
-> [!NOTE]
-> **The Mac app is not in this release yet.** It is built and tested, and will be added to the release as soon as its last automated checks finish. The steps below are for then.
 
 Spout also runs on macOS 10.15 or newer, Apple silicon and Intel (one universal app).
 
